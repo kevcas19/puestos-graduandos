@@ -62,27 +62,30 @@
 
   /* ---------- Panel inferior: indicación + teclado ---------- */
   #panel{background:var(--papel);box-shadow:0 -3px 14px #0003;padding:8px 8px 6px}
-  #indicacion{display:flex;gap:10px;align-items:stretch;min-height:70px}
+  #indicacion{display:flex;gap:10px;align-items:stretch;height:84px;overflow:hidden}   /* altura FIJA */
   #numero{min-width:78px;border-radius:12px;background:var(--azul);color:#fff;display:flex;align-items:center;justify-content:center;
     font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;padding:0 6px}
-  #texto{flex:1;min-width:0;font-size:13px;line-height:1.3;align-self:center}
-  #texto .donde{font-size:17px;font-weight:800;display:block}
+  #texto{flex:1;min-width:0;font-size:12.5px;line-height:1.2;align-self:center}
+  #texto .donde{font-size:16px;font-weight:800;display:block}
   #texto .entra{display:block;font-weight:700;color:var(--azul2)}
-  #texto small{color:var(--suave);font-size:11.5px}
+  #texto small{color:var(--suave);font-size:11px}
   #botonesPuesto{display:flex;gap:6px;margin-top:6px}
-  #botonesPuesto .btn{min-height:42px}
-  #botonesPuesto .chico{flex:0 0 76px}
+  #botonesPuesto .btn{min-height:46px;padding:4px 6px}
+  #botonesPuesto .btn:disabled{opacity:.4}
+  #botonesPuesto .chico{flex:0 0 74px;font-size:14px}
+  #botonesPuesto .mini{flex:0 0 44px}
+  #alternar{flex:0 0 60px;line-height:1;font-size:15px}
+  #alternar small{display:block;font-size:10px;margin-top:3px}
   #teclado{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:6px}
   #teclado button{height:clamp(46px,7.4vh,60px);border-radius:10px;background:#eceef6;font-size:22px;font-weight:700}
   #teclado button:active{background:#c9cfe8}
   #teclado button:disabled{visibility:hidden}
-  #alternar{width:100%;font-size:12px;color:var(--suave);padding:5px 0 0}
 
   /* Celulares bajitos: el teclado pasa a 2 filas para dejarle espacio al mapa */
   @media (max-height:700px){
     #teclado{grid-template-columns:repeat(6,1fr)}
     #teclado button{height:52px}
-    #indicacion{min-height:62px}
+    #indicacion{height:80px}
     #numero{min-width:68px;font-size:26px}
   }
 
@@ -146,13 +149,13 @@
   </div>
   <div id="panel">
     <div id="indicacion"><div id="numero">—</div><div id="texto"></div></div>
-    <div id="botonesPuesto" hidden>
+    <div id="botonesPuesto">
       <button class="btn principal" id="btnOcupar"></button>
       <button class="btn chico" id="btnOpciones">Cambiar</button>
-      <button class="btn chico" id="btnLimpiar">✕</button>
+      <button class="btn mini" id="btnLimpiar" aria-label="Borrar número">✕</button>
+      <button class="btn" id="alternar" aria-label="Ocultar teclado">▼<small>Teclado</small></button>
     </div>
     <div id="teclado"></div>
-    <button id="alternar">Ocultar teclado</button>
   </div>
 </section>
 
@@ -241,8 +244,8 @@ function nombreBloque(b, total){
 function indicacionEntrada(s, total){
   const desdeDer = s.c + 1;               // silla contada desde la derecha del graduando
   const desdeIzq = s.ancho - s.c;         // silla contada desde su izquierda
-  const lugarDer = s.b === 0 ? 'costado' : (total === 2 ? 'pasillo central' : 'pasillo');
-  const lugarIzq = s.b === total - 1 ? 'costado' : (total === 2 ? 'pasillo central' : 'pasillo');
+  const lugarDer = s.b === 0 ? 'costado' : 'pasillo central';
+  const lugarIzq = s.b === total - 1 ? 'costado' : 'pasillo central';
   if(Math.abs(desdeDer - desdeIzq) <= 1)
     return `Entre por cualquier lado · ${Math.min(desdeDer, desdeIzq)}.ª silla`;
   return desdeDer < desdeIzq
@@ -645,8 +648,8 @@ function silla(u, v){
   const g = s('g');
   for(const [du, dv] of [[4, 8], [31, 8], [4, 35], [31, 35]])
     g.append(s('rect', {...rect(u + du, v + dv, 5, 5), rx: 2.5, fill: '#e9eef2'}));
-  g.append(s('rect', {...rect(u + 4, v + 6, SW - 8, 30), rx: 9, fill: '#a9cbc4', stroke: '#5f8a85', 'stroke-width': 1}));
-  g.append(s('rect', {...rect(u + 3, v + 33, SW - 6, 9), rx: 4.5, fill: 'url(#madera)', stroke: '#9a6a1c', 'stroke-width': 1}));
+  g.append(s('rect', {...rect(u + 4, v + 6, SW - 8, 30), rx: 9, fill: '#e6f4ef', stroke: '#153f3b', 'stroke-width': 2.4}));
+  g.append(s('rect', {...rect(u + 3, v + 33, SW - 6, 9), rx: 4.5, fill: 'url(#madera)', stroke: '#5c3a08', 'stroke-width': 1.8}));
   return g;
 }
 
@@ -665,6 +668,15 @@ function letrero(u, v, texto, tam, color = '#fff'){
   return s('text', {x: p.x, y: p.y, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: color,
     'font-size': tam, 'font-weight': 800, 'paint-order': 'stroke', stroke: '#14213d', 'stroke-width': 3.5,
     'stroke-linejoin': 'round'}, texto);
+}
+
+/* Letra de fila con fondo azul oscuro */
+function letraDeFila(u, v, f){
+  const p = punto(u, v), g = s('g');
+  g.append(s('circle', {cx: p.x, cy: p.y, r: 17, fill: '#10296b', stroke: '#fff', 'stroke-width': 2}),
+    s('text', {x: p.x, y: p.y, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#ffe08a',
+      'font-size': letraFila(f).length > 1 ? 17 : 23, 'font-weight': 800}, letraFila(f)));
+  return g;
 }
 
 function dibujar(){
@@ -720,13 +732,21 @@ function dibujar(){
         capas.append(g);
       });
       // Letra de la fila en los costados del auditorio
-      if(i === 0) capas.append(letrero(u0 - 22, v + 22, letraFila(f), 20, '#ffe08a'));
-      if(i === n - 1) capas.append(letrero(u0 + anchoBloque + 22, v + 22, letraFila(f), 20, '#ffe08a'));
+      if(i === 0) capas.append(letraDeFila(u0 - 22, v + 22, f));
+      if(i === n - 1) capas.append(letraDeFila(u0 + anchoBloque + 22, v + 22, f));
     });
     svg.append(letrero(u0 + anchoBloque / 2, TARIMA + FRENTE / 2, 'BLOQUE ' + (i + 1), 18));
     if(i === n - 1){     // los graduandos entran por detrás del último bloque
+      svg.append(s('rect', {...rect(u0 + anchoBloque / 2 - 112, finSillas + 9, 224, 49), rx: 12, fill: '#10296b'}));   // fondo para que se lea
       svg.append(letrero(u0 + anchoBloque / 2, finSillas + 22, desdeTarima ? '▼ ▼ ▼' : '▲ ▲ ▲', 15, '#7dffb0'));
       svg.append(letrero(u0 + anchoBloque / 2, finSillas + 44, 'ENTRADA GRADUANDOS', 17, '#7dffb0'));
+    }
+    if(i < n - 1){       // hay un pasillo a continuación de este bloque
+      const p = punto(u0 + anchoBloque + PASILLO / 2, inicioSillas + filasMax * FH / 2);
+      const t = letrero(u0 + anchoBloque + PASILLO / 2, inicioSillas + filasMax * FH / 2, 'PASILLO CENTRAL',
+        Math.min(28, filasMax * FH / 11));
+      t.setAttribute('transform', `rotate(-90 ${p.x} ${p.y})`);
+      capas.append(t);
     }
     u0 += anchoBloque + PASILLO;
   });
@@ -859,15 +879,16 @@ function tecla(t){
 function pintarPanel(){
   const texto = $('texto'), s_ = elegido && plano.puestos.get(elegido);
   $('numero').textContent = consulta || '—';
-  $('botonesPuesto').hidden = !consulta;
+  // Los botones siempre ocupan su sitio; solo se apagan cuando no aplican.
   $('btnOcupar').disabled = $('btnOpciones').disabled = !s_;
+  $('btnLimpiar').disabled = !consulta;
+  if(!s_){ $('btnOcupar').textContent = 'Marcar ubicado'; $('btnOcupar').className = 'btn principal'; }
   if(!consulta){
     texto.replaceChildren(h('span', {class: 'donde'}, 'Escribe el número'),
       h('small', {}, `o toca una silla · ubicados ${actual.ocupados.length} de ${plano.puestos.size}`));
     return;
   }
   if(!s_){
-    $('btnOcupar').textContent = 'Marcar ubicado';
     texto.replaceChildren(h('span', {class: 'donde'}, 'No existe ese puesto'),
       h('small', {}, `Van del 1 al ${actual.dist.bloques[actual.dist.bloques.length - 1].fin}`));
     return;
@@ -877,12 +898,12 @@ function pintarPanel(){
   const ocupado = actual.ocupados.includes(elegido);
   // Rango de la fila sin contar a quienes fueron movidos allí (confundirían).
   const propios = fila.filter(x => !actual.dist.movidos.some(m => m.num === x));
-  const rango = propios.length ? ` · fila del ${propios[0]} al ${propios[propios.length - 1]}` : '';
+  const rango = propios.length ? ` · del ${propios[0]} al ${propios[propios.length - 1]}` : '';
   texto.replaceChildren(
     h('span', {class: 'donde'}, `${nombreBloque(s_.b, n)} · Fila ${letraFila(s_.f)}`),
     h('span', {class: 'entra'}, indicacionEntrada(s_, n)),
     h('small', {}, `${s_.f + 1}.ª desde adelante, ${s_.filas - s_.f}.ª desde atrás${rango}` +
-      (ocupado ? ' · 🎓 YA UBICADO' : '')));
+      (ocupado ? ' · 🎓 UBICADO' : '')));
   $('btnOcupar').textContent = ocupado ? 'Quitar birrete' : '🎓 Marcar ubicado';
   $('btnOcupar').className = 'btn ' + (ocupado ? 'peligro' : 'verde');
 }
@@ -1002,7 +1023,8 @@ $('btnOpciones').onclick = opcionesPuesto;
 $('btnLimpiar').onclick = () => { consulta = ''; elegido = null; pintarPanel(); verTodo(); };
 $('alternar').onclick = () => {
   const oculto = $('teclado').hidden = !$('teclado').hidden;
-  $('alternar').textContent = oculto ? 'Mostrar teclado' : 'Ocultar teclado';
+  $('alternar').firstChild.textContent = oculto ? '▲' : '▼';
+  $('alternar').setAttribute('aria-label', oculto ? 'Mostrar teclado' : 'Ocultar teclado');
 };
 new ResizeObserver(() => {
   if(!actual) return;
