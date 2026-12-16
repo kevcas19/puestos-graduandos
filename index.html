@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Puestos Graduandos Unimag</title>
+<meta name="claude:search" content="Herramienta para celular que dibuja el auditorio de una ceremonia de grados y ubica el puesto de cada graduando. Se crea o importa la distribución, se escribe el número y el mapa señala bloque, fila y silla.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10296b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono-180.png">
+<style>
+  /* ---------- Colores (tomados del escudo y del auditorio) ---------- */
+  :root{
+    --azul:#10296b; --azul2:#1c47b5; --vino:#7a1d45; --oro:#f0b429;
+    --fondo:#f6f3ec; --papel:#ffffff; --tinta:#14213d; --suave:#5d6680; --rojo:#d3094f;
+    color-scheme:light;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:var(--fondo);color:var(--tinta);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  button,input{font:inherit;color:inherit}
+  button{border:0;background:none;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+  [hidden]{display:none!important}
+
+  /* ---------- Estructura: dos pantallas (inicio y mapa) ---------- */
+  .pantalla{position:fixed;inset:0;display:flex;flex-direction:column;max-width:620px;margin:0 auto;
+    padding-bottom:env(safe-area-inset-bottom)}
+  header{background:var(--azul);color:#fff;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;
+    display:flex;align-items:center;gap:8px;border-bottom:4px solid var(--oro)}
+  header h1{font-size:14px;line-height:1.2;flex:1;min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  header button{color:#fff;background:#ffffff1f;border-radius:10px;min-width:40px;height:40px;padding:0 6px;font-size:17px;font-weight:700;line-height:1}
+  header button small{display:block;font-size:9px;margin-top:2px}
+  header button:disabled{opacity:.35}
+
+  /* ---------- Pantalla de inicio ---------- */
+  .portada{background:linear-gradient(160deg,var(--azul),#1b3a94 60%,var(--vino));color:#fff;text-align:center;
+    padding:calc(env(safe-area-inset-top) + 18px) 16px 18px;border-bottom:5px solid var(--oro)}
+  .portada img{width:112px;background:#fff;border-radius:50%;padding:7px;aspect-ratio:1;object-fit:contain}
+  .portada h1{font-size:23px;margin-top:10px;letter-spacing:-.3px}
+  .lista{flex:1;overflow:auto;padding:14px}
+  .vacio{text-align:center;color:var(--suave);padding:26px 20px;line-height:1.5}
+  .tarjeta{display:flex;background:var(--papel);border-radius:14px;box-shadow:0 2px 8px #10296b1a;margin-bottom:10px;overflow:hidden}
+  .tarjeta .abrir{flex:1;min-width:0;text-align:left;padding:13px 14px;border-left:6px solid var(--oro)}
+  .tarjeta b{display:block;font-size:16px}
+  .tarjeta small{color:var(--suave)}
+  .tarjeta .mas{width:52px;font-size:22px;color:var(--suave)}
+  .acciones{display:flex;gap:10px;padding:10px 14px 14px}
+  .btn{flex:1;min-height:48px;border-radius:13px;background:#e7e9f3;font-weight:700;padding:8px 12px}
+  .btn.principal{background:var(--azul2);color:#fff}
+  .btn.peligro{background:#fde3ea;color:var(--rojo)}
+  .btn.verde{background:#0d7a4f;color:#fff}
+  .enlace{font-size:12px;color:var(--suave);text-decoration:underline;padding:0 0 10px;align-self:center}
+
+  /* ---------- Mapa ---------- */
+  #zonaMapa{flex:1;min-height:0;position:relative;background:#2f4858}
+  #mapa{width:100%;height:100%;display:block;touch-action:none}
+  .flotantes{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+  .flotantes button{width:36px;height:36px;border-radius:50%;background:#ffffffd9;box-shadow:0 2px 6px #0005;font-size:19px;font-weight:700}
+  #aviso{position:absolute;left:8px;right:56px;top:8px;background:#14213df2;color:#fff;border-radius:12px;padding:9px 12px;
+    font-size:13px;display:flex;gap:10px;align-items:center;z-index:5}
+  #aviso button{color:var(--oro);font-weight:800;white-space:nowrap}
+
+  /* ---------- Panel inferior: indicación + teclado ---------- */
+  #panel{background:var(--papel);box-shadow:0 -3px 14px #0003;padding:8px 8px 6px}
+  #indicacion{display:flex;gap:10px;align-items:stretch;min-height:70px}
+  #numero{min-width:78px;border-radius:12px;background:var(--azul);color:#fff;display:flex;align-items:center;justify-content:center;
+    font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;padding:0 6px}
+  #texto{flex:1;min-width:0;font-size:13px;line-height:1.3;align-self:center}
+  #texto .donde{font-size:17px;font-weight:800;display:block}
+  #texto .entra{display:block;font-weight:700;color:var(--azul2)}
+  #texto small{color:var(--suave);font-size:11.5px}
+  #botonesPuesto{display:flex;gap:6px;margin-top:6px}
+  #botonesPuesto .btn{min-height:42px}
+  #botonesPuesto .chico{flex:0 0 76px}
+  #teclado{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:6px}
+  #teclado button{height:clamp(46px,7.4vh,60px);border-radius:10px;background:#eceef6;font-size:22px;font-weight:700}
+  #teclado button:active{background:#c9cfe8}
+  #teclado button:disabled{visibility:hidden}
+  #alternar{width:100%;font-size:12px;color:var(--suave);padding:5px 0 0}
+
+  /* Celulares bajitos: el teclado pasa a 2 filas para dejarle espacio al mapa */
+  @media (max-height:700px){
+    #teclado{grid-template-columns:repeat(6,1fr)}
+    #teclado button{height:52px}
+    #indicacion{min-height:62px}
+    #numero{min-width:68px;font-size:26px}
+  }
+
+  /* ---------- Ventanas (diálogos propios) ---------- */
+  #velo{position:fixed;inset:0;background:#0a1233a8;display:flex;align-items:flex-end;justify-content:center;z-index:20}
+  #hoja{background:var(--papel);width:100%;max-width:620px;max-height:92%;overflow:auto;border-radius:20px 20px 0 0;
+    padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+  #hoja h2{font-size:18px;margin-bottom:10px}
+  #hoja p{margin:6px 0;line-height:1.45;font-size:14px}
+  #hoja .btn{width:100%;margin-top:8px;flex:none;display:block}
+  #hoja .dos .btn{flex:1;width:auto}     /* dos botones lado a lado, ambos visibles */
+  label{display:block;font-size:13px;font-weight:700;margin-top:10px}
+  input[type=text],input[type=date],input[type=number]{width:100%;height:44px;border:2px solid #d5d9e8;border-radius:10px;
+    padding:0 10px;margin-top:4px;background:#fff;font-size:17px}
+  fieldset{border:2px solid #e3e6f1;border-radius:12px;padding:4px 10px 10px;margin-top:12px}
+  legend{font-weight:800;padding:0 6px;font-size:14px}
+  .dos{display:flex;gap:10px}
+  .dos>*{flex:1;min-width:0}
+  .opciones{display:flex;gap:6px;margin-top:4px}
+  .opciones button{flex:1;border:2px solid #d5d9e8;border-radius:10px;padding:9px 6px;font-size:13px;font-weight:600}
+  .opciones button[aria-pressed=true]{border-color:var(--azul2);background:#e4eafc}
+  .fila-exc{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #eee;padding:6px 0;font-size:13px}
+  .fila-exc button{color:var(--rojo);font-weight:700;padding:6px}
+  .error{color:var(--rojo);font-weight:700}
+</style>
+</head>
+<body>
+
+<!-- ================= PANTALLA 1: lista de distribuciones ================= -->
+<section class="pantalla" id="inicio">
+  <div class="portada">
+    <img src="escudo.png" alt="Escudo de la Universidad del Magdalena">
+    <h1>Puestos Graduandos Unimag</h1>
+  </div>
+  <div class="lista" id="lista"></div>
+  <div class="acciones">
+    <button class="btn principal" id="btnNueva">＋ Nueva</button>
+    <button class="btn" id="btnImportar">⬇ Importar</button>
+    <input type="file" id="archivo" accept=".txt,.json,text/plain,application/json" multiple hidden>
+  </div>
+  <button class="enlace" id="btnBorrarTodo">Borrar el respaldo de este celular</button>
+</section>
+
+<!-- ================= PANTALLA 2: mapa + teclado ================= -->
+<section class="pantalla" id="vistaMapa" hidden>
+  <header>
+    <button id="btnVolver" aria-label="Volver">‹</button>
+    <h1 id="titulo"></h1>
+    <button id="btnDeshacer">↶<small>Deshacer</small></button>
+    <button id="btnGirar">⇅<small>Girar</small></button>
+    <button id="btnMenu" aria-label="Menú">⋮</button>
+  </header>
+  <div id="zonaMapa">
+    <svg id="mapa" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mapa del auditorio"></svg>
+    <div class="flotantes">
+      <button id="btnMas" aria-label="Acercar">＋</button>
+      <button id="btnMenos" aria-label="Alejar">－</button>
+      <button id="btnTodo" aria-label="Ver todo">⤢</button>
+    </div>
+    <div id="aviso" hidden></div>
+  </div>
+  <div id="panel">
+    <div id="indicacion"><div id="numero">—</div><div id="texto"></div></div>
+    <div id="botonesPuesto" hidden>
+      <button class="btn principal" id="btnOcupar"></button>
+      <button class="btn chico" id="btnOpciones">Cambiar</button>
+      <button class="btn chico" id="btnLimpiar">✕</button>
+    </div>
+    <div id="teclado"></div>
+    <button id="alternar">Ocultar teclado</button>
+  </div>
+</section>
+
+<div id="velo" hidden><div id="hoja"></div></div>
+
+<script>
+'use strict';
+/* =====================================================================
+   PUESTOS GRADUANDOS UNIMAG
+   Idea central: una distribución NO guarda silla por silla. Guarda las
+   "reglas" (bloques, sillas por fila, excepciones) y con ellas se calcula
+   dónde queda cada número. Así, mover un puesto recalcula todo solo.
+   Los ubicados se guardan POR NÚMERO, por eso el birrete sigue al graduando.
+   ===================================================================== */
+
+const $ = id => document.getElementById(id);
+const CLAVE = 'pgu-respaldo';          // nombre del respaldo temporal en el celular
+const HORAS_RESPALDO = 12;             // pasado este tiempo, el respaldo se descarta
+const MAX_PUESTOS = 1500;
+
+let lista = [];        // [{id, dist, ocupados:[etiquetas]}]
+let actual = null;     // elemento de la lista que está abierto
+let plano = null;      // resultado de calcular(actual.dist)
+let consulta = '';     // número que se está escribiendo
+let elegido = null;    // número seleccionado (existe en el plano)
+let desdeTarima = false;   // false = vista desde el fondo (donde recibe el staff)
+let historial = [];    // para "Deshacer"
+
+/* ---------------------------------------------------------------------
+   1. CÁLCULO DE LA DISTRIBUCIÓN (la parte importante)
+   --------------------------------------------------------------------- */
+function calcular(dist){
+  // Paso 1: números seguidos de cada bloque. El bloque 2 sigue donde terminó el 1.
+  let previo = 0;
+  const secuencias = dist.bloques.map(b => {
+    const s = [];
+    for(let n = previo + 1; n <= b.fin; n++) s.push(String(n));
+    previo = b.fin;
+    return s;
+  });
+  const bloqueDe = num => secuencias.findIndex(s => s.includes(num));
+
+  // Paso 2: puestos con letra (86A) se meten justo después del anterior.
+  for(const x of dist.letras){
+    const b = bloqueDe(x.despues);
+    if(b >= 0) secuencias[b].splice(secuencias[b].indexOf(x.despues) + 1, 0, x.etiqueta);
+  }
+
+  // Paso 3: puestos movidos a la primera fila.
+  const adicionales = dist.bloques.map(() => []);
+  for(const m of dist.movidos){
+    const origen = bloqueDe(m.num);
+    if(origen < 0 || !secuencias[m.bloque]) continue;
+    secuencias[origen].splice(secuencias[origen].indexOf(m.num), 1);   // sale de su sitio
+    if(m.modo === 'fila') secuencias[m.bloque].splice(m.pos - 1, 0, m.num);  // usa una silla normal: corre los demás
+    else adicionales[m.bloque].push(m);                                  // silla adicional: no quita silla a nadie
+  }
+
+  // Paso 4: repartir cada bloque en filas.
+  const puestos = new Map();   // etiqueta -> {b, f, c, largo, ancho}
+  const bloques = dist.bloques.map((b, i) => {
+    const sec = secuencias[i], filas = [];
+    let p = 0;
+    while(p < sec.length || (filas.length === 0 && adicionales[i].length)){
+      const tam = b.ajustes[filas.length] || b.porFila;    // una fila puede tener +1 o -1 sillas
+      filas.push(sec.slice(p, p + tam));
+      p += tam;
+    }
+    [...adicionales[i]].sort((x, y) => x.pos - y.pos)
+      .forEach(m => filas[0].splice(Math.min(m.pos - 1, filas[0].length), 0, m.num));
+    const ancho = Math.max(b.porFila, ...filas.map(f => f.length));
+    filas.forEach((fila, f) => fila.forEach((num, c) =>
+      puestos.set(num, {b: i, f, c, largo: fila.length, ancho: Math.max(b.porFila, fila.length), filas: filas.length})));
+    return {filas, ancho, porFila: b.porFila};
+  });
+  return {bloques, puestos};
+}
+
+const letraFila = f => (f >= 26 ? letraFila(Math.floor(f / 26) - 1) : '') + String.fromCharCode(65 + f % 26);
+
+function nombreBloque(b, total){
+  return total === 1 ? 'Bloque único' : 'Bloque ' + (b + 1);     // igual que los letreros del mapa
+}
+
+/* Frase para decirle al graduando por dónde entrar a su fila */
+function indicacionEntrada(s, total){
+  const desdeDer = s.c + 1;               // silla contada desde la derecha del graduando
+  const desdeIzq = s.ancho - s.c;         // silla contada desde su izquierda
+  const lugarDer = s.b === 0 ? 'costado' : (total === 2 ? 'pasillo central' : 'pasillo');
+  const lugarIzq = s.b === total - 1 ? 'costado' : (total === 2 ? 'pasillo central' : 'pasillo');
+  if(Math.abs(desdeDer - desdeIzq) <= 1)
+    return `Entre por cualquier lado · ${Math.min(desdeDer, desdeIzq)}.ª silla`;
+  return desdeDer < desdeIzq
+    ? `Entre por la DERECHA (${lugarDer}) · ${desdeDer}.ª silla`
+    : `Entre por la IZQUIERDA (${lugarIzq}) · ${desdeIzq}.ª silla`;
+}
+
+/* ---------------------------------------------------------------------
+   2. VALIDACIÓN (también protege contra archivos importados dañados)
+   --------------------------------------------------------------------- */
+const esEntero = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+const esEtiqueta = t => typeof t === 'string' && /^\d{1,4}[A-Z]?$/.test(t);
+
+function limpiarDistribucion(d){
+  if(!d || d.app !== 'puestos-graduandos' || !Array.isArray(d.bloques) || !esEntero(d.bloques.length, 1, 6))
+    throw new Error('No es un archivo de distribución');
+  let previo = 0;
+  const bloques = d.bloques.map(b => {
+    if(!esEntero(b.porFila, 1, 30) || !esEntero(b.fin, previo + 1, MAX_PUESTOS))
+      throw new Error('Los números de los bloques no son válidos');
+    previo = b.fin;
+    const ajustes = {};
+    for(const [f, v] of Object.entries(b.ajustes || {}))
+      if(/^\d{1,3}$/.test(f) && esEntero(v, 1, 31)) ajustes[f] = v;
+    return {porFila: b.porFila, fin: b.fin, ajustes};
+  });
+  return {
+    app: 'puestos-graduandos', version: 1,
+    nombre: String(d.nombre || 'Grados').slice(0, 60),
+    fecha: /^\d{4}-\d{2}-\d{2}$/.test(d.fecha) ? d.fecha : hoy(),
+    bloques,
+    letras: (Array.isArray(d.letras) ? d.letras : []).slice(0, 100)
+      .filter(x => x && esEtiqueta(x.despues) && esEtiqueta(x.etiqueta))
+      .map(x => ({despues: x.despues, etiqueta: x.etiqueta})),
+    movidos: (Array.isArray(d.movidos) ? d.movidos : []).slice(0, 100)
+      .filter(m => m && esEtiqueta(m.num) && esEntero(m.bloque, 0, bloques.length - 1) && esEntero(m.pos, 1, 31))
+      .map(m => ({num: m.num, bloque: m.bloque, pos: m.pos, modo: m.modo === 'fila' ? 'fila' : 'extra'}))
+  };
+}
+
+function hoy(){
+  const d = new Date(), z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+}
+const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/* ---------------------------------------------------------------------
+   3. RESPALDO TEMPORAL (por si el celular recarga la página)
+   --------------------------------------------------------------------- */
+function respaldar(){
+  try{ localStorage.setItem(CLAVE, JSON.stringify({cuando: Date.now(), desdeTarima, lista})); }catch(e){}
+}
+function restaurar(){
+  try{
+    const r = JSON.parse(localStorage.getItem(CLAVE));
+    if(!r) return;
+    if(Date.now() - r.cuando > HORAS_RESPALDO * 3600e3){ localStorage.removeItem(CLAVE); return; }
+    desdeTarima = !!r.desdeTarima;
+    lista = r.lista.map(x => ({id: x.id, dist: limpiarDistribucion(x.dist), ocupados: x.ocupados.filter(esEtiqueta)}));
+  }catch(e){ lista = []; }
+}
+
+/* ---------------------------------------------------------------------
+   4. UTILIDADES DE INTERFAZ
+   --------------------------------------------------------------------- */
+/* Crea un elemento HTML. El texto siempre va como texto (nunca como código). */
+function h(etiqueta, atributos = {}, ...hijos){
+  const e = document.createElement(etiqueta);
+  for(const [k, v] of Object.entries(atributos)){
+    if(k === 'onclick' || k === 'oninput') e[k] = v;
+    else if(v !== false && v != null) e.setAttribute(k, v);
+  }
+  e.append(...hijos.filter(x => x != null && x !== false));
+  return e;
+}
+function ventana(titulo, ...contenido){
+  // Los botones que no aplican llegan como false/undefined: se descartan.
+  $('hoja').replaceChildren(h('h2', {}, titulo), ...contenido.filter(Boolean));
+  $('velo').hidden = false;
+  $('hoja').scrollTop = 0;
+}
+const cerrar = () => { $('velo').hidden = true; };
+$('velo').onclick = e => { if(e.target === $('velo')) cerrar(); };
+const boton = (texto, accion, clase = '') => h('button', {class: 'btn ' + clase, type: 'button', onclick: accion}, texto);
+
+function confirmar(titulo, mensaje, textoSi, alAceptar){
+  ventana(titulo, h('p', {}, mensaje),
+    boton(textoSi, () => { cerrar(); alAceptar(); }, 'peligro'),
+    boton('Cancelar', cerrar));
+}
+
+let relojAviso;
+function avisar(mensaje, conDeshacer){
+  const a = $('vistaMapa').hidden ? null : $('aviso');
+  if(!a){ ventana('Aviso', h('p', {}, mensaje), boton('Entendido', cerrar, 'principal')); return; }
+  a.replaceChildren(h('span', {style: 'flex:1'}, mensaje));
+  if(conDeshacer) a.append(h('button', {onclick: deshacer}, 'Deshacer'));
+  a.hidden = false;
+  clearTimeout(relojAviso);
+  relojAviso = setTimeout(() => a.hidden = true, 5000);
+}
+
+/* ---------------------------------------------------------------------
+   5. PANTALLA DE INICIO
+   --------------------------------------------------------------------- */
+function pintarInicio(){
+  const caja = $('lista');
+  if(!lista.length){
+    caja.replaceChildren(h('p', {class: 'vacio'}, 'Aún no hay distribuciones.',
+      h('br'), 'Toca “Nueva” para crear una o “Importar” para abrir la que te compartieron.'));
+    return;
+  }
+  caja.replaceChildren(...lista.map(item => {
+    const total = calcular(item.dist).puestos.size;
+    return h('div', {class: 'tarjeta'},
+      h('button', {class: 'abrir', onclick: () => abrir(item)},
+        h('b', {}, item.dist.nombre),
+        h('small', {}, `${total} puestos · ${item.dist.bloques.length} bloques · ${item.ocupados.length} ubicados`)),
+      h('button', {class: 'mas', 'aria-label': 'Opciones', onclick: () => menu(item)}, '⋮'));
+  }));
+}
+
+function menu(item){
+  const enMapa = actual === item;
+  ventana(item.dist.nombre,
+    boton('📤 Exportar / compartir', () => exportar(item.dist), 'principal'),
+    boton('✏️ Editar distribución', () => formulario(item)),
+    boton('🎓 Quitar todos los birretes', () => confirmar('Quitar birretes',
+      'Todas las sillas quedarán libres en este celular.', 'Sí, quitarlos', () => {
+        if(enMapa){ guardarPaso(); item.ocupados = []; refrescar(); }
+        else item.ocupados = [];
+        respaldar(); pintarInicio();
+      })),
+    boton('🗑 Eliminar distribución', () => confirmar('Eliminar',
+      'Si no tienes el archivo exportado, se pierde.', 'Sí, eliminar', () => {
+        lista = lista.filter(x => x !== item); respaldar(); irAInicio();
+      }), 'peligro'),
+    boton('Cerrar', cerrar));
+}
+
+function irAInicio(){
+  actual = null; $('vistaMapa').hidden = true; $('inicio').hidden = false; pintarInicio();
+}
+
+/* ---------------------------------------------------------------------
+   6. CREAR O EDITAR UNA DISTRIBUCIÓN
+   --------------------------------------------------------------------- */
+function formulario(item){
+  const base = item ? JSON.parse(JSON.stringify(item.dist)) : {
+    app: 'puestos-graduandos', nombre: 'Grados ' + hoy(), fecha: hoy(),
+    bloques: [{porFila: 10, fin: 100, ajustes: {}}, {porFila: 10, fin: 200, ajustes: {}}], letras: [], movidos: []};
+  let nombreTocado = !!item;
+
+  const nombre = h('input', {type: 'text', maxlength: 60, value: base.nombre, oninput: () => nombreTocado = true});
+  const fecha = h('input', {type: 'date', value: base.fecha, oninput: () => {
+    if(!nombreTocado) nombre.value = 'Grados ' + fecha.value; }});
+  const zonaBloques = h('div'), resumen = h('p'), error = h('p', {class: 'error'});
+  const campo = (valor, alCambiar) => h('input', {type: 'number', inputmode: 'numeric', min: 1, value: valor,
+    oninput: e => { alCambiar(parseInt(e.target.value, 10)); pintarResumen(); }});
+
+  function pintarResumen(){
+    let previo = 0;
+    const partes = base.bloques.map((b, i) => {
+      const t = b.fin > previo ? `Bloque ${i + 1}: del ${previo + 1} al ${b.fin}` : `Bloque ${i + 1}: revisa el último número`;
+      previo = b.fin || previo;
+      return t;
+    });
+    resumen.textContent = partes.join(' · ');
+    error.textContent = '';
+  }
+  function pintarBloques(){
+    zonaBloques.replaceChildren(...base.bloques.map((b, i) => h('fieldset', {},
+      h('legend', {}, `Bloque ${i + 1}` + (i === 0 ? ' (izquierda desde la tarima)' : '')),
+      h('div', {class: 'dos'},
+        h('label', {}, 'Sillas por fila', campo(b.porFila, v => b.porFila = v)),
+        h('label', {}, 'Último número', campo(b.fin, v => b.fin = v))))));
+    pintarResumen();
+  }
+  const cantidad = h('div', {class: 'opciones'});
+  function pintarCantidad(){
+    cantidad.replaceChildren(...[1, 2, 3].map(n => h('button', {type: 'button', 'aria-pressed': base.bloques.length === n,
+      onclick: () => {
+        while(base.bloques.length < n){
+          const u = base.bloques[base.bloques.length - 1];
+          base.bloques.push({porFila: u.porFila, fin: u.fin + 100, ajustes: {}});
+        }
+        base.bloques.length = n;
+        pintarCantidad(); pintarBloques();
+      }}, n === 1 ? '1 bloque' : n + ' bloques')));
+  }
+
+  // Lista de excepciones ya aplicadas, con opción de quitarlas.
+  const zonaExc = h('div');
+  function pintarExcepciones(){
+    const filas = [];
+    const fila = (texto, quitar) => h('div', {class: 'fila-exc'}, h('span', {}, texto),
+      h('button', {type: 'button', onclick: () => { quitar(); pintarExcepciones(); }}, 'Quitar'));
+    base.letras.forEach(x => filas.push(fila(`Puesto adicional ${x.etiqueta}`, () => quitarLetra(base, x.etiqueta))));
+    base.movidos.forEach((m, i) => filas.push(fila(`${m.num} → 1.ª fila, bloque ${m.bloque + 1}`, () => base.movidos.splice(i, 1))));
+    base.bloques.forEach((b, i) => Object.entries(b.ajustes).forEach(([f, v]) =>
+      filas.push(fila(`Bloque ${i + 1}, fila ${letraFila(+f)}: ${v} sillas`, () => delete b.ajustes[f]))));
+    zonaExc.replaceChildren(...(filas.length ? [h('label', {}, 'Excepciones'), ...filas] : []));
+  }
+
+  function guardar(){
+    let d;
+    try{
+      base.nombre = nombre.value.trim() || 'Grados ' + fecha.value;
+      base.fecha = fecha.value;
+      d = limpiarDistribucion(base);
+    }catch(e){
+      error.textContent = 'Revisa los bloques: cada “último número” debe ser mayor que el anterior (máximo ' +
+        MAX_PUESTOS + ') y las sillas por fila entre 1 y 30.';
+      return;
+    }
+    cerrar();
+    if(!item){
+      const nuevo = {id: nuevoId(), dist: d, ocupados: []};
+      lista.unshift(nuevo); respaldar(); abrir(nuevo);
+    }else if(actual === item){
+      cambiar(d);
+    }else{
+      const quedan = calcular(d).puestos;
+      item.dist = d; item.ocupados = item.ocupados.filter(n => quedan.has(n));
+      respaldar(); pintarInicio();
+    }
+  }
+
+  pintarCantidad(); pintarBloques(); pintarExcepciones();
+  ventana(item ? 'Editar distribución' : 'Nueva distribución',
+    h('label', {}, 'Nombre', nombre), h('label', {}, 'Fecha', fecha),
+    h('label', {}, 'Número de bloques'), cantidad, zonaBloques, resumen, zonaExc, error,
+    boton(item ? 'Guardar cambios' : 'Crear mapa', guardar, 'principal'),
+    boton('Cancelar', cerrar));
+}
+
+/* ---------------------------------------------------------------------
+   7. CAMBIOS CON DESHACER
+   --------------------------------------------------------------------- */
+function guardarPaso(){
+  historial.push(JSON.stringify({dist: actual.dist, ocupados: actual.ocupados}));
+  if(historial.length > 40) historial.shift();
+}
+function deshacer(){
+  if(!historial.length) return;
+  const paso = JSON.parse(historial.pop());
+  actual.dist = paso.dist; actual.ocupados = paso.ocupados;
+  $('aviso').hidden = true;
+  respaldar(); refrescar();
+}
+
+/* Aplica una distribución nueva. Si afecta a alguien ya ubicado, avisa. */
+function cambiar(nueva){
+  const antes = plano.puestos, despues = calcular(nueva).puestos;
+  const desaparecen = actual.ocupados.filter(n => !despues.has(n));
+  const semueven = actual.ocupados.filter(n => {
+    const a = antes.get(n), d = despues.get(n);
+    return a && d && (a.b !== d.b || a.f !== d.f || a.c !== d.c);
+  });
+  const aplicar = () => {
+    guardarPaso();
+    actual.dist = nueva;
+    actual.ocupados = actual.ocupados.filter(n => despues.has(n));
+    respaldar(); refrescar();
+    if(semueven.length) avisar(`Cambiaron de silla ${semueven.length} ya ubicados (${semueven.slice(0, 4).join(', ')}${semueven.length > 4 ? '…' : ''}). Su birrete se movió.`, true);
+    else avisar('Distribución actualizada.', true);
+  };
+  if(desaparecen.length)
+    confirmar('Hay graduandos sentados', `Con este cambio desaparecen puestos ya ubicados: ${desaparecen.join(', ')}.`,
+      'Aplicar de todos modos', aplicar);
+  else aplicar();
+}
+
+/* Quita un puesto con letra (ej. 86A) sin perder el 86B si existe */
+function quitarLetra(d, etiqueta){
+  const x = d.letras.find(l => l.etiqueta === etiqueta);
+  if(!x) return;
+  d.letras = d.letras.filter(l => l !== x);
+  d.letras.forEach(l => { if(l.despues === etiqueta) l.despues = x.despues; });
+}
+
+/* Ventana "Cambiar": excepciones sobre el puesto seleccionado */
+function opcionesPuesto(){
+  const num = elegido, s = plano.puestos.get(num);
+  if(!s) return;
+  const copia = () => JSON.parse(JSON.stringify(actual.dist));
+  const movido = actual.dist.movidos.find(m => m.num === num);
+  const base = parseInt(num, 10);
+
+  const ajustarFila = delta => {
+    const d = copia(), b = d.bloques[s.b];
+    const tam = (b.ajustes[s.f] || b.porFila) + delta;
+    if(tam < 1 || tam > 31) return;
+    if(tam === b.porFila) delete b.ajustes[s.f]; else b.ajustes[s.f] = tam;
+    cerrar(); cambiar(d);
+  };
+  const agregarLetra = () => {
+    const d = copia();
+    const usadas = d.letras.filter(x => parseInt(x.etiqueta, 10) === base).map(x => x.etiqueta);
+    const letra = 'ABCDEFGHIJ'.split('').find(l => !usadas.includes(base + l));
+    if(!letra) return;
+    const previa = usadas.length ? usadas.sort()[usadas.length - 1] : String(base);
+    d.letras.push({despues: previa, etiqueta: base + letra});
+    cerrar(); cambiar(d);
+  };
+
+  ventana('Puesto ' + num,
+    boton('♿ Mover a la primera fila', () => moverAdelante(num), 'principal'),
+    movido && boton('↩ Devolver a su lugar original', () => {
+      const d = copia(); d.movidos = d.movidos.filter(m => m.num !== num); cerrar(); cambiar(d); }),
+    boton(`＋ Crear puesto adicional ${base}A/B…`, agregarLetra),
+    actual.dist.letras.some(x => x.etiqueta === num) && boton(`Quitar el puesto adicional ${num}`, () => {
+      const d = copia(); quitarLetra(d, num); cerrar(); cambiar(d); }, 'peligro'),
+    h('p', {}, `La fila ${letraFila(s.f)} tiene ${s.largo} sillas.`),
+    h('div', {class: 'dos'},
+      boton('− Quitar 1 silla', () => ajustarFila(-1), 'peligro'),
+      boton('＋ Agregar 1 silla', () => ajustarFila(1))),
+    boton('Cerrar', cerrar));
+}
+
+function moverAdelante(num){
+  let bloque = plano.puestos.get(num).b, modo = 'extra';
+  const zonaB = h('div', {class: 'opciones'}), zonaM = h('div', {class: 'opciones'});
+  const pos = h('input', {type: 'number', inputmode: 'numeric', min: 1, value: 1});
+  const elegir = (zona, opciones, valor, al) => zona.replaceChildren(...opciones.map(([v, t]) =>
+    h('button', {type: 'button', 'aria-pressed': v === valor, onclick: () => al(v)}, t)));
+  const pintar = () => {
+    elegir(zonaB, actual.dist.bloques.map((b, i) => [i, 'Bloque ' + (i + 1)]), bloque, v => { bloque = v; pintar(); });
+    elegir(zonaM, [['extra', 'Silla ADICIONAL (la 1.ª fila queda con una más)'],
+                   ['fila', 'Usa una silla de la fila (corre los números)']], modo, v => { modo = v; pintar(); });
+  };
+  pintar();
+  ventana(`Mover el ${num} a la primera fila`,
+    h('label', {}, '¿En qué bloque?'), zonaB,
+    h('label', {}, '¿Cómo?'), zonaM,
+    h('label', {}, 'Posición en la fila (1 = primera de izquierda a derecha, vista desde la tarima)', pos),
+    boton('Mover', () => {
+      const d = JSON.parse(JSON.stringify(actual.dist));
+      d.movidos = d.movidos.filter(m => m.num !== num);
+      const maximo = d.bloques[bloque].porFila + (modo === 'extra' ? 1 : 0);
+      d.movidos.push({num, bloque, modo, pos: Math.min(maximo, Math.max(1, parseInt(pos.value, 10) || 1))});
+      cerrar(); cambiar(d);
+    }, 'principal'),
+    boton('Cancelar', cerrar));
+}
+
+/* ---------------------------------------------------------------------
+   8. DIBUJO DEL MAPA (vectorial, en SVG)
+   --------------------------------------------------------------------- */
+const NS = 'http://www.w3.org/2000/svg';
+const SW = 40, FH = 46;                 // ancho de silla y alto de fila
+const MARGEN = 46, PASILLO = 58;        // márgenes laterales y pasillo central
+const TARIMA = 100, FRENTE = 40, ATRAS = 62, INVITADOS = 96;
+let medidas = {W: 0, H: 0};
+let vista = {x: 0, y: 0, w: 100, h: 100};   // parte del mapa que se ve (zoom)
+let ampliado = false;                        // true si la persona hizo zoom o arrastró
+let posiciones = new Map();                 // etiqueta -> centro en el dibujo
+
+function s(tipo, atributos = {}, texto){
+  const e = document.createElementNS(NS, tipo);
+  for(const k in atributos) e.setAttribute(k, atributos[k]);
+  if(texto != null) e.textContent = texto;
+  return e;
+}
+
+/* "u" = posición lateral vista desde la tarima; "v" = distancia desde la tarima.
+   Desde el fondo se invierte "u"; desde la tarima se invierte "v".
+   Así se gira el mapa sin que los textos queden al revés. */
+function rect(u, v, w, alto){
+  return desdeTarima ? {x: u, y: medidas.H - v - alto, width: w, height: alto}
+                     : {x: medidas.W - u - w, y: v, width: w, height: alto};
+}
+const punto = (u, v) => { const r = rect(u, v, 0, 0); return {x: r.x, y: r.y}; };
+
+/* Piso: recreación de la alfombra del auditorio (naranja, amarillo, azul y oliva) */
+function definiciones(){
+  const defs = s('defs');
+  defs.innerHTML = `
+  <pattern id="piso" width="120" height="120" patternUnits="userSpaceOnUse" patternTransform="rotate(8)">
+    <rect width="60" height="60" fill="#4c97a5"/><rect x="60" y="60" width="60" height="60" fill="#4c97a5"/>
+    <rect x="60" width="60" height="60" fill="#ee8426"/><rect y="60" width="60" height="60" fill="#ee8426"/>
+    <path d="M60 60 L120 0 Q112 40 60 60Z M0 120 L60 60 Q52 100 0 120Z" fill="#f7b021"/>
+    <path d="M60 60 Q66 28 120 34 L120 60Z M0 120 Q6 88 60 94 L60 120Z" fill="#7f9758"/>
+    <path d="M70 8 h30 M70 18 h22 M70 28 h13 M10 68 h30 M10 78 h22 M10 88 h13" stroke="#f7c531" stroke-width="3"/>
+    <path d="M60 0 Q42 30 60 60 L50 60 Q34 30 50 0Z M120 60 Q102 90 120 120 L110 120 Q94 90 110 60Z" fill="#b9ad35"/>
+    <path d="M45 14 h12 M41 26 h10 M41 38 h10 M45 50 h11 M105 74 h12 M101 86 h10 M101 98 h10 M105 110 h11" stroke="#4c97a5" stroke-width="3"/>
+    <path d="M0 60 Q30 22 60 60Z M60 120 Q90 82 120 120Z" fill="#7f9758"/>
+    <path d="M10 34 L20 6 M24 34 L34 6 M70 94 L80 66 M84 94 L94 66" stroke="#f7c531" stroke-width="3"/>
+    <path d="M108 44h6v6h-6z M96 46h6v6h-6z M48 104h6v6h-6z M36 106h6v6h-6z" fill="#f7c531"/>
+  </pattern>
+  <linearGradient id="madera" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#eec05c"/><stop offset="1" stop-color="#d69c36"/></linearGradient>
+  <linearGradient id="tarima" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#7b2f1c"/><stop offset=".5" stop-color="#a4472a"/><stop offset="1" stop-color="#7b2f1c"/></linearGradient>`;
+  return defs;
+}
+
+/* Silla vista desde arriba: patas cromadas, asiento gris-azul y espaldar de madera */
+function silla(u, v){
+  const g = s('g');
+  for(const [du, dv] of [[4, 8], [31, 8], [4, 35], [31, 35]])
+    g.append(s('rect', {...rect(u + du, v + dv, 5, 5), rx: 2.5, fill: '#e9eef2'}));
+  g.append(s('rect', {...rect(u + 4, v + 6, SW - 8, 30), rx: 9, fill: '#a9cbc4', stroke: '#5f8a85', 'stroke-width': 1}));
+  g.append(s('rect', {...rect(u + 3, v + 33, SW - 6, 9), rx: 4.5, fill: 'url(#madera)', stroke: '#9a6a1c', 'stroke-width': 1}));
+  return g;
+}
+
+/* Birrete azul visto desde arriba (100 % vectorial) */
+function birrete(x, y){
+  const g = s('g', {transform: `translate(${x} ${y})`});
+  g.append(
+    s('path', {d: 'M0 -19 L20 0 L0 19 L-20 0Z', fill: '#1b4fd1', stroke: '#0a2066', 'stroke-width': 2, 'stroke-linejoin': 'round'}),
+    s('path', {d: 'M0 0 Q13 1 14 10', fill: 'none', stroke: '#f0b429', 'stroke-width': 2}),
+    s('rect', {x: 11.5, y: 8, width: 5, height: 8, rx: 2, fill: '#f0b429'}));
+  return g;
+}
+
+function letrero(u, v, texto, tam, color = '#fff'){
+  const p = punto(u, v);
+  return s('text', {x: p.x, y: p.y, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: color,
+    'font-size': tam, 'font-weight': 800, 'paint-order': 'stroke', stroke: '#14213d', 'stroke-width': 3.5,
+    'stroke-linejoin': 'round'}, texto);
+}
+
+function dibujar(){
+  const svg = $('mapa');
+  const n = plano.bloques.length;
+  const anchos = plano.bloques.map(b => b.ancho * SW);
+  const W = Math.max(360, MARGEN * 2 + anchos.reduce((a, b) => a + b, 0) + PASILLO * (n - 1));
+  const filasMax = Math.max(...plano.bloques.map(b => b.filas.length));
+  const inicioSillas = TARIMA + FRENTE;
+  const finSillas = inicioSillas + filasMax * FH;
+  medidas = {W, H: finSillas + ATRAS + INVITADOS};
+
+  svg.replaceChildren(definiciones());
+  svg.append(s('rect', {x: 0, y: 0, width: W, height: medidas.H, fill: 'url(#piso)'}));
+  svg.append(s('rect', {x: 0, y: 0, width: W, height: medidas.H, fill: '#fff6e0', opacity: .4}));
+
+  // Tarima con escalones, mesa de honor y banderas
+  svg.append(s('rect', {...rect(0, 0, W, TARIMA - 12), fill: 'url(#tarima)'}));
+  svg.append(s('rect', {...rect(0, TARIMA - 12, W, 6), fill: '#6a2614'}));
+  svg.append(s('rect', {...rect(0, TARIMA - 6, W, 6), fill: '#53200f'}));
+  svg.append(s('rect', {...rect(W / 2 - 95, 16, 190, 26), rx: 6, fill: '#f4f1ea', stroke: '#c9b98a', 'stroke-width': 2}));
+  // Banderas al costado izquierdo visto desde el fondo (u alto)
+  [['#fcd116', '#003893', '#ce1126'], ['#1d3fa8', '#c8102e', '#1d3fa8'], ['#f0b429', '#14213d', '#f0b429']].forEach((c, i) => {
+    const u = W - 24 - i * 17;
+    c.forEach((color, k) => svg.append(s('rect', {...rect(u, 40 + k * 11, 13, 11), fill: color})));
+    const p = punto(u + 6.5, 38);
+    svg.append(s('circle', {cx: p.x, cy: p.y, r: 4, fill: '#f0b429'}));
+  });
+  svg.append(letrero(W / 2, 66, 'TARIMA', 22));
+
+  // Bloques de sillas
+  posiciones = new Map();
+  let u0 = MARGEN + (W - MARGEN * 2 - anchos.reduce((a, b) => a + b, 0) - PASILLO * (n - 1)) / 2;
+  const ocupados = new Set(actual.ocupados);
+  const capas = s('g');
+  plano.bloques.forEach((b, i) => {
+    const anchoBloque = anchos[i];
+    b.filas.forEach((fila, f) => {
+      // El primer bloque se alinea al pasillo: la silla extra sobresale hacia afuera.
+      const corr = (i === 0 && n > 1) ? (b.ancho - Math.max(fila.length, b.porFila)) * SW : 0;
+      const v = inicioSillas + f * FH;
+      fila.forEach((num, c) => {
+        const u = u0 + corr + c * SW;
+        const g = s('g', {'data-n': num, style: 'cursor:pointer'});
+        g.append(silla(u, v));
+        const r = rect(u, v, SW, FH), cx = r.x + SW / 2, cy = r.y + (desdeTarima ? FH - 21 : 21);
+        posiciones.set(num, {x: cx, y: cy, b: i, f});
+        if(ocupados.has(num)) g.append(birrete(cx, cy));
+        g.append(s('text', {x: cx, y: cy + .5, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+          'font-size': num.length > 3 ? 12 : 14, 'font-weight': 800,
+          fill: ocupados.has(num) ? '#fff' : '#10203f'}, num));
+        g.append(s('rect', {...r, fill: 'transparent'}));    // zona táctil
+        capas.append(g);
+      });
+      // Letra de la fila en los costados del auditorio
+      if(i === 0) capas.append(letrero(u0 - 22, v + 22, letraFila(f), 20, '#ffe08a'));
+      if(i === n - 1) capas.append(letrero(u0 + anchoBloque + 22, v + 22, letraFila(f), 20, '#ffe08a'));
+    });
+    svg.append(letrero(u0 + anchoBloque / 2, TARIMA + FRENTE / 2, 'BLOQUE ' + (i + 1), 18));
+    if(i === n - 1){     // los graduandos entran por detrás del último bloque
+      svg.append(letrero(u0 + anchoBloque / 2, finSillas + 22, desdeTarima ? '▼ ▼ ▼' : '▲ ▲ ▲', 15, '#7dffb0'));
+      svg.append(letrero(u0 + anchoBloque / 2, finSillas + 44, 'ENTRADA GRADUANDOS', 17, '#7dffb0'));
+    }
+    u0 += anchoBloque + PASILLO;
+  });
+  svg.append(capas);
+
+  // Zona de invitados
+  const vInv = finSillas + ATRAS;
+  svg.append(s('rect', {...rect(0, vInv, W, INVITADOS), fill: '#22344a', opacity: .88}));
+  for(let fila = 0; fila < 2; fila++)
+    for(let u = 16; u < W - 14; u += 24){
+      const p = punto(u, vInv + 58 + fila * 22);
+      svg.append(s('circle', {cx: p.x, cy: p.y, r: 7, fill: '#6f8098'}));
+    }
+  svg.append(letrero(W / 2, vInv + 24, 'ZONA DE INVITADOS', 18));
+  svg.append(s('g', {id: 'marca'}));
+  marcar();
+}
+
+/* Resalta el puesto seleccionado con un aro y un globo que siempre se lee */
+function marcar(){
+  const capa = $('mapa').querySelector('#marca');
+  if(!capa) return;
+  capa.replaceChildren();
+  const p = elegido && posiciones.get(elegido);
+  if(!p) return;
+  const escala = Math.max(vista.w / ($('mapa').clientWidth || 360), .5);   // unidades del mapa por píxel
+  capa.setAttribute('pointer-events', 'none');
+  const radio = Math.max(25, 13 * escala);     // nunca más pequeño que unos 13 px en pantalla
+  capa.append(s('circle', {cx: p.x, cy: p.y, r: radio, fill: 'none', stroke: '#fff', 'stroke-width': Math.max(8, 5 * escala)}),
+              s('circle', {cx: p.x, cy: p.y, r: radio, fill: 'none', stroke: '#d3094f', 'stroke-width': Math.max(4.5, 3 * escala)}));
+  const tam = 19 * escala, ancho = tam * (.75 * elegido.length + 1), alto = tam * 1.5;
+  const arriba = p.y - radio - 5 - alto > vista.y;
+  const gy = arriba ? p.y - radio - 4 - alto : p.y + radio + 4;
+  // El globo nunca se sale por los lados de la pantalla.
+  const gx = Math.min(Math.max(p.x, vista.x + ancho / 2 + 4), vista.x + vista.w - ancho / 2 - 4);
+  capa.append(
+    s('rect', {x: gx - ancho / 2, y: gy, width: ancho, height: alto, rx: tam * .35, fill: '#d3094f', stroke: '#fff', 'stroke-width': 2 * escala}),
+    s('text', {x: gx, y: gy + alto / 2, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#fff', 'font-size': tam, 'font-weight': 800}, elegido));
+}
+
+/* ---------- Zoom y desplazamiento ---------- */
+function ponerVista(){
+  $('mapa').setAttribute('viewBox', `${vista.x} ${vista.y} ${vista.w} ${vista.h}`);
+  marcar();
+}
+function proporcion(){ const z = $('zonaMapa'); return z.clientHeight / z.clientWidth || 1; }
+function verTodo(){
+  const k = proporcion();
+  const w = Math.max(medidas.W, medidas.H / k);
+  ampliado = false;
+  vista = {w, h: w * k, x: (medidas.W - w) / 2, y: (medidas.H - w * k) / 2};
+  ponerVista();
+}
+function zoom(factor, cx = .5, cy = .5){
+  ampliado = true;
+  const k = proporcion();
+  const maximo = Math.max(medidas.W, medidas.H / k) * 1.3;
+  const w = Math.min(maximo, Math.max(SW * 4, vista.w * factor));
+  vista = {x: vista.x + (vista.w - w) * cx, y: vista.y + (vista.h - w * k) * cy, w, h: w * k};
+  ponerVista();
+}
+
+(function gestos(){
+  const svg = $('mapa'), dedos = new Map();
+  let recorrido = 0, tocado = null;
+  svg.addEventListener('pointerdown', e => {
+    if(!dedos.size){ recorrido = 0; tocado = e.target.closest('[data-n]'); }
+    dedos.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    try{ svg.setPointerCapture(e.pointerId); }catch(err){}
+  });
+  svg.addEventListener('pointermove', e => {
+    const d = dedos.get(e.pointerId);
+    if(!d) return;
+    const caja = svg.getBoundingClientRect();
+    if(dedos.size === 1){                       // un dedo: arrastrar
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      recorrido += Math.abs(dx) + Math.abs(dy);
+      if(recorrido >= 9) ampliado = true;
+      vista.x -= dx * vista.w / caja.width;
+      vista.y -= dy * vista.w / caja.width;
+      ponerVista();
+    }else if(dedos.size === 2){                 // dos dedos: pellizcar para acercar
+      recorrido = 99;
+      const otro = [...dedos].find(([id]) => id !== e.pointerId)[1];
+      const antes = Math.hypot(d.x - otro.x, d.y - otro.y);
+      const ahora = Math.hypot(e.clientX - otro.x, e.clientY - otro.y);
+      if(antes && ahora) zoom(antes / ahora,
+        ((e.clientX + otro.x) / 2 - caja.left) / caja.width, ((e.clientY + otro.y) / 2 - caja.top) / caja.height);
+    }
+    d.x = e.clientX; d.y = e.clientY;
+  });
+  const soltar = e => {
+    const estaba = dedos.delete(e.pointerId);
+    if(estaba && e.type === 'pointerup' && !dedos.size && recorrido < 9 && tocado){   // toque corto = elegir silla
+      consulta = tocado.dataset.n; ultimaTecla = 0;
+      seleccionar(consulta);
+    }
+  };
+  svg.addEventListener('pointerup', soltar);
+  svg.addEventListener('pointercancel', soltar);
+  svg.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : .87); }, {passive: false});
+})();
+
+/* ---------------------------------------------------------------------
+   9. BÚSQUEDA, TECLADO E INDICACIÓN
+   --------------------------------------------------------------------- */
+let ultimaTecla = 0;
+
+function seleccionar(num){
+  elegido = plano.puestos.has(num) ? num : null;
+  pintarPanel();
+  marcar();
+}
+
+function tecla(t){
+  if(t === '⌫'){ consulta = consulta.slice(0, -1); }
+  else{
+    // Si pasaron 3 segundos, se asume que es otro graduando y se empieza de nuevo.
+    if(Date.now() - ultimaTecla > 3000) consulta = '';
+    let nueva = consulta + t;
+    const sirve = q => [...plano.puestos.keys()].some(n => n.startsWith(q));
+    if(!sirve(nueva) && plano.puestos.has(consulta) && t !== 'A') nueva = t;   // "115" + "2" -> "2"
+    consulta = nueva.slice(0, 5);
+  }
+  ultimaTecla = Date.now();
+  seleccionar(consulta);
+  verTodo();      // al buscar se muestra el auditorio completo, con el puesto resaltado
+}
+
+function pintarPanel(){
+  const texto = $('texto'), s_ = elegido && plano.puestos.get(elegido);
+  $('numero').textContent = consulta || '—';
+  $('botonesPuesto').hidden = !consulta;
+  $('btnOcupar').disabled = $('btnOpciones').disabled = !s_;
+  if(!consulta){
+    texto.replaceChildren(h('span', {class: 'donde'}, 'Escribe el número'),
+      h('small', {}, `o toca una silla · ubicados ${actual.ocupados.length} de ${plano.puestos.size}`));
+    return;
+  }
+  if(!s_){
+    $('btnOcupar').textContent = 'Marcar ubicado';
+    texto.replaceChildren(h('span', {class: 'donde'}, 'No existe ese puesto'),
+      h('small', {}, `Van del 1 al ${actual.dist.bloques[actual.dist.bloques.length - 1].fin}`));
+    return;
+  }
+  const n = plano.bloques.length;
+  const fila = plano.bloques[s_.b].filas[s_.f];
+  const ocupado = actual.ocupados.includes(elegido);
+  // Rango de la fila sin contar a quienes fueron movidos allí (confundirían).
+  const propios = fila.filter(x => !actual.dist.movidos.some(m => m.num === x));
+  const rango = propios.length ? ` · fila del ${propios[0]} al ${propios[propios.length - 1]}` : '';
+  texto.replaceChildren(
+    h('span', {class: 'donde'}, `${nombreBloque(s_.b, n)} · Fila ${letraFila(s_.f)}`),
+    h('span', {class: 'entra'}, indicacionEntrada(s_, n)),
+    h('small', {}, `${s_.f + 1}.ª desde adelante, ${s_.filas - s_.f}.ª desde atrás${rango}` +
+      (ocupado ? ' · 🎓 YA UBICADO' : '')));
+  $('btnOcupar').textContent = ocupado ? 'Quitar birrete' : '🎓 Marcar ubicado';
+  $('btnOcupar').className = 'btn ' + (ocupado ? 'peligro' : 'verde');
+}
+
+function alternarOcupado(){
+  if(!elegido) return;
+  guardarPaso();
+  const i = actual.ocupados.indexOf(elegido);
+  if(i >= 0) actual.ocupados.splice(i, 1); else actual.ocupados.push(elegido);
+  ultimaTecla = 0;          // la próxima tecla empieza un número nuevo
+  respaldar(); dibujar(); pintarPanel();
+  $('btnDeshacer').disabled = false;
+}
+
+const corto = matchMedia('(max-height:700px)');   // mismo corte que en el CSS
+function pintarTeclado(){
+  const hayLetras = actual.dist.letras.length > 0;
+  const teclas = corto.matches ? ['1','2','3','4','5','⌫','6','7','8','9','0','A']
+                               : ['1','2','3','4','5','6','7','8','9','A','0','⌫'];
+  $('teclado').replaceChildren(...teclas.map(t =>
+    h('button', {type: 'button', onclick: () => tecla(t), disabled: t === 'A' && !hayLetras}, t)));
+}
+
+/* Recalcula todo después de un cambio */
+function refrescar(){
+  plano = calcular(actual.dist);
+  if(elegido && !plano.puestos.has(elegido)) elegido = null;
+  $('titulo').textContent = actual.dist.nombre;
+  $('btnDeshacer').disabled = !historial.length;
+  const antes = elegido && posiciones.get(elegido);
+  pintarTeclado(); dibujar(); pintarPanel();
+  const ahora = elegido && posiciones.get(elegido);
+  if(antes && ahora && (antes.x !== ahora.x || antes.y !== ahora.y)) verTodo();
+  else ponerVista();
+}
+
+function abrir(item){
+  actual = item; historial = []; consulta = ''; elegido = null;
+  $('inicio').hidden = true; $('vistaMapa').hidden = false; $('aviso').hidden = true;
+  refrescar(); verTodo();
+}
+
+/* ---------------------------------------------------------------------
+   10. EXPORTAR E IMPORTAR
+   --------------------------------------------------------------------- */
+function nombreArchivo(d){
+  const limpio = d.nombre.normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^A-Za-z0-9 _.-]/g, '').trim().replace(/\s+/g, '-') || 'Grados';
+  return (limpio.includes(d.fecha) ? limpio : `${limpio}-${d.fecha}`) + '.txt';
+}
+
+async function exportar(dist){
+  // Se usa .txt porque Android no permite compartir archivos .json.
+  const nombre = nombreArchivo(dist), datos = JSON.stringify(dist, null, 1);
+
+  // Caso especial: la página abierta dentro de Claude (vista de prueba).
+  if(window.claude && window.claude.use){
+    cerrar();
+    const descargas = await window.claude.use('downloads');
+    if(!descargas){ avisar('Aquí no se pueden guardar archivos.'); return; }
+    try{ await descargas.save({filename: nombre, data: datos}); avisar('Archivo guardado.'); }
+    catch(e){ avisar('No se guardó el archivo.'); }
+    return;
+  }
+
+  const archivo = new File([datos], nombre, {type: 'text/plain'});
+  const puedeCompartir = navigator.canShare && navigator.canShare({files: [archivo]});
+  const descargar = () => {
+    const a = h('a', {href: URL.createObjectURL(archivo), download: nombre});
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    cerrar();
+  };
+  ventana('Exportar', h('p', {}, nombre),
+    puedeCompartir && boton('📤 Compartir (WhatsApp…)', () =>
+      navigator.share({files: [archivo]}).then(cerrar).catch(() => {}), 'principal'),
+    boton('⬇ Descargar al celular', descargar, puedeCompartir ? '' : 'principal'),
+    boton('Cancelar', cerrar));
+}
+
+async function importar(archivos){
+  let bien = 0, mal = 0, ultimo = null;
+  for(const a of archivos){
+    try{
+      if(a.size > 200000) throw new Error('muy grande');
+      const dist = limpiarDistribucion(JSON.parse(await a.text()));
+      // Si ya estaba exactamente igual, no se duplica (conserva sus birretes).
+      const igual = lista.find(x => JSON.stringify(x.dist) === JSON.stringify(dist));
+      ultimo = igual || {id: nuevoId(), dist, ocupados: []};
+      if(!igual) lista.unshift(ultimo);
+      bien++;
+    }catch(e){ mal++; }
+  }
+  respaldar(); pintarInicio();
+  if(mal) ventana('Importar', h('p', {}, `${mal} archivo(s) no son una distribución válida.`), boton('Entendido', cerrar, 'principal'));
+  else if(bien === 1) abrir(ultimo);
+}
+
+/* ---------------------------------------------------------------------
+   11. CONEXIÓN DE BOTONES Y ARRANQUE
+   --------------------------------------------------------------------- */
+$('btnNueva').onclick = () => formulario(null);
+$('btnImportar').onclick = () => $('archivo').click();
+$('archivo').onchange = e => { importar([...e.target.files]); e.target.value = ''; };
+$('btnBorrarTodo').onclick = () => confirmar('Borrar respaldo',
+  'Se quitan de este celular todas las distribuciones y birretes.', 'Sí, borrar', () => {
+    lista = []; try{ localStorage.removeItem(CLAVE); }catch(e){} pintarInicio(); });
+$('btnVolver').onclick = irAInicio;
+$('btnDeshacer').onclick = deshacer;
+$('btnGirar').onclick = () => { desdeTarima = !desdeTarima; respaldar(); dibujar(); verTodo(); };
+$('btnMenu').onclick = () => menu(actual);
+$('btnMas').onclick = () => zoom(.7);
+$('btnMenos').onclick = () => zoom(1.4);
+$('btnTodo').onclick = verTodo;
+$('btnOcupar').onclick = alternarOcupado;
+$('btnOpciones').onclick = opcionesPuesto;
+$('btnLimpiar').onclick = () => { consulta = ''; elegido = null; pintarPanel(); verTodo(); };
+$('alternar').onclick = () => {
+  const oculto = $('teclado').hidden = !$('teclado').hidden;
+  $('alternar').textContent = oculto ? 'Mostrar teclado' : 'Ocultar teclado';
+};
+new ResizeObserver(() => {
+  if(!actual) return;
+  if(!ampliado) return verTodo();
+  const centro = vista.y + vista.h / 2;
+  vista.h = vista.w * proporcion(); vista.y = centro - vista.h / 2;
+  ponerVista();
+}).observe($('zonaMapa'));
+
+corto.addEventListener('change', () => { if(actual) pintarTeclado(); });
+restaurar();
+pintarInicio();
+
+// Modo sin internet: solo cuando está publicada en un sitio propio (no en la vista de prueba).
+if('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude){
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
