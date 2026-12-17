@@ -243,19 +243,19 @@ function nombreBloque(b, total){
 /* Lado(s) por donde conviene entrar. 'der'/'izq' son del graduando que mira a la tarima.
    Las sillas del medio devuelven los dos lados. La usan el texto y las flechas. */
 function ladosDeEntrada(s){
-  const desdeDer = s.c + 1, desdeIzq = s.ancho - s.c;
-  if(Math.abs(desdeDer - desdeIzq) <= 1) return ['der', 'izq'];
+  const desdeDer = s.c + 1, desdeIzq = s.largo - s.c;     // largo = sillas con número en la fila
+  if(desdeDer === desdeIzq) return ['der', 'izq'];
   return desdeDer < desdeIzq ? ['der'] : ['izq'];
 }
 
 /* Frase para decirle al graduando por dónde entrar a su fila */
 function indicacionEntrada(s, total){
   const desdeDer = s.c + 1;               // silla contada desde la derecha del graduando
-  const desdeIzq = s.ancho - s.c;         // silla contada desde su izquierda
+  const desdeIzq = s.largo - s.c;         // silla contada desde su izquierda
   const lugarDer = s.b === 0 ? 'costado' : 'pasillo central';
   const lugarIzq = s.b === total - 1 ? 'costado' : 'pasillo central';
   if(ladosDeEntrada(s).length === 2)
-    return `Entre por cualquier lado · ${Math.min(desdeDer, desdeIzq)}.ª silla`;
+    return `Entre por cualquier lado · ${desdeDer}.ª silla`;
   return desdeDer < desdeIzq
     ? `Entre por la DERECHA (${lugarDer}) · ${desdeDer}.ª silla`
     : `Entre por la IZQUIERDA (${lugarIzq}) · ${desdeIzq}.ª silla`;
@@ -543,7 +543,26 @@ function opcionesPuesto(){
   const movido = actual.dist.movidos.find(m => m.num === num);
   const base = parseInt(num, 10);
 
+  const esUltima = s.f === s.filas - 1;                      // ¿última fila del bloque?
+  const esUltimoBloque = s.b === actual.dist.bloques.length - 1;
+  const ajustarUltima = delta => {
+    const d = copia(), b = d.bloques[s.b], fila = plano.bloques[s.b].filas[s.f];
+    const final = fila[fila.length - 1], cuantas = fila.length + delta;
+    if(delta < 0 && d.letras.some(x => x.etiqueta === final)){
+      quitarLetra(d, final);                                  // si la última es "86A", se quita esa
+    }else{
+      const anterior = s.b ? d.bloques[s.b - 1].fin : 0;
+      const tope = esUltimoBloque ? MAX_PUESTOS : d.bloques[s.b + 1].fin - 1;
+      const fin = b.fin + delta;
+      if(fin <= anterior || fin > tope){ cerrar(); avisar('No se puede: un bloque quedaría sin puestos.'); return; }
+      b.fin = fin;
+    }
+    if(cuantas > b.porFila) b.ajustes[s.f] = cuantas; else delete b.ajustes[s.f];
+    if(cuantas > 31) return;
+    cerrar(); cambiar(d);
+  };
   const ajustarFila = delta => {
+    if(esUltima) return ajustarUltima(delta);
     const d = copia(), b = d.bloques[s.b];
     const tam = (b.ajustes[s.f] || b.porFila) + delta;
     if(tam < 1 || tam > 31) return;
@@ -568,6 +587,9 @@ function opcionesPuesto(){
     actual.dist.letras.some(x => x.etiqueta === num) && boton(`Quitar el puesto adicional ${num}`, () => {
       const d = copia(); quitarLetra(d, num); cerrar(); cambiar(d); }, 'peligro'),
     h('p', {}, `La fila ${letraFila(s.f)} tiene ${s.largo} sillas.`),
+    esUltima && h('p', {}, esUltimoBloque
+      ? 'Es la última fila: al quitar o agregar cambia el total de puestos.'
+      : `Es la última fila del bloque: el número pasa al Bloque ${s.b + 2} (o viene de él). El total no cambia.`),
     h('div', {class: 'dos'},
       boton('− Quitar 1 silla', () => ajustarFila(-1), 'peligro'),
       boton('＋ Agregar 1 silla', () => ajustarFila(1))),
@@ -906,7 +928,7 @@ function tecla(t){
     if(Date.now() - ultimaTecla > 3000) consulta = '';
     let nueva = consulta + t;
     const sirve = q => [...plano.puestos.keys()].some(n => n.startsWith(q));
-    if(!sirve(nueva) && plano.puestos.has(consulta) && t !== 'A') nueva = t;   // "115" + "2" -> "2"
+    if(!sirve(nueva) && plano.puestos.has(consulta) && t !== 'A' && Date.now() - ultimaTecla > 1200) nueva = t;   // "115" + "2" -> "2"
     consulta = nueva.slice(0, 5);
   }
   ultimaTecla = Date.now();
