@@ -107,6 +107,7 @@
   .opciones{display:flex;gap:6px;margin-top:4px}
   .opciones button{flex:1;border:2px solid #d5d9e8;border-radius:10px;padding:9px 6px;font-size:13px;font-weight:600}
   .opciones button[aria-pressed=true]{border-color:var(--azul2);background:#e4eafc}
+  .opciones small{display:block;font-size:11px;font-weight:400;color:var(--suave);margin-top:2px}
   .fila-exc{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #eee;padding:6px 0;font-size:13px}
   .fila-exc button{color:var(--rojo);font-weight:700;padding:6px}
   .error{color:var(--rojo);font-weight:700}
@@ -227,8 +228,20 @@ function calcular(dist){
     [...adicionales[i]].sort((x, y) => x.pos - y.pos)
       .forEach(m => filas[0].splice(Math.min(m.pos - 1, filas[0].length), 0, m.num));
     const ancho = Math.max(b.porFila, ...filas.map(f => f.length));
-    filas.forEach((fila, f) => fila.forEach((num, c) =>
-      puestos.set(num, {b: i, f, c, largo: fila.length, ancho: Math.max(b.porFila, fila.length), filas: filas.length})));
+    filas.forEach((fila, f) => {
+      // Alineación manual de una fila incompleta: 'izq' o 'der' (como la ve el graduando mirando a la tarima).
+      // 'der' = pegada al lado donde empieza la fila (c = 0); 'izq' = pegada al lado contrario.
+      const pedida = (b.alinear || {})[f];
+      const alin = fila.length < ancho && (pedida === 'izq' || pedida === 'der') ? pedida : null;
+      // off = sillas vacías antes de la primera silla. Sin alineación manual se conserva el comportamiento de siempre:
+      // el primer bloque se arrima al pasillo y la silla extra sobresale hacia afuera.
+      const off = alin === 'izq' ? ancho - fila.length
+                : alin === 'der' ? 0
+                : (i === 0 && dist.bloques.length > 1) ? ancho - Math.max(fila.length, b.porFila) : 0;
+      fila.forEach((num, c) =>
+        puestos.set(num, {b: i, f, c, largo: fila.length, ancho: Math.max(b.porFila, fila.length), filas: filas.length,
+                          alin, off, bAncho: ancho}));
+    });
     return {filas, ancho, porFila: b.porFila};
   });
   return {bloques, puestos};
@@ -243,6 +256,7 @@ function nombreBloque(b, total){
 /* Lado(s) por donde conviene entrar. 'der'/'izq' son del graduando que mira a la tarima.
    Las sillas del medio devuelven los dos lados. La usan el texto y las flechas. */
 function ladosDeEntrada(s){
+  if(s.alin) return [s.alin];                              // fila alineada a mano: se entra por ese lado
   const desdeDer = s.c + 1, desdeIzq = s.largo - s.c;     // largo = sillas con número en la fila
   if(desdeDer === desdeIzq) return ['der', 'izq'];
   return desdeDer < desdeIzq ? ['der'] : ['izq'];
@@ -254,6 +268,8 @@ function indicacionEntrada(s, total){
   const desdeIzq = s.largo - s.c;         // silla contada desde su izquierda
   const lugarDer = s.b === 0 ? 'costado' : 'pasillo central';
   const lugarIzq = s.b === total - 1 ? 'costado' : 'pasillo central';
+  if(s.alin === 'der') return `Entre por la DERECHA (${lugarDer}) · ${desdeDer}.ª silla`;
+  if(s.alin === 'izq') return `Entre por la IZQUIERDA (${lugarIzq}) · ${desdeIzq}.ª silla`;
   if(ladosDeEntrada(s).length === 2)
     return `Entre por cualquier lado · ${desdeDer}.ª silla`;
   return desdeDer < desdeIzq
@@ -278,7 +294,10 @@ function limpiarDistribucion(d){
     const ajustes = {};
     for(const [f, v] of Object.entries(b.ajustes || {}))
       if(/^\d{1,3}$/.test(f) && esEntero(v, 1, 31)) ajustes[f] = v;
-    return {porFila: b.porFila, fin: b.fin, ajustes};
+    const alinear = {};
+    for(const [f, v] of Object.entries(b.alinear || {}))
+      if(/^\d{1,3}$/.test(f) && (v === 'izq' || v === 'der')) alinear[f] = v;
+    return {porFila: b.porFila, fin: b.fin, ajustes, alinear};
   });
   return {
     app: 'puestos-graduandos', version: 1,
@@ -404,7 +423,7 @@ function irAInicio(){
 function formulario(item){
   const base = item ? JSON.parse(JSON.stringify(item.dist)) : {
     app: 'puestos-graduandos', nombre: 'Grados ' + hoy(), fecha: hoy(),
-    bloques: [{porFila: 10, fin: 100, ajustes: {}}, {porFila: 10, fin: 200, ajustes: {}}], letras: [], movidos: []};
+    bloques: [{porFila: 10, fin: 100, ajustes: {}, alinear: {}}, {porFila: 10, fin: 200, ajustes: {}, alinear: {}}], letras: [], movidos: []};
   let nombreTocado = !!item;
 
   const nombre = h('input', {type: 'text', maxlength: 60, value: base.nombre, oninput: () => nombreTocado = true});
@@ -438,7 +457,7 @@ function formulario(item){
       onclick: () => {
         while(base.bloques.length < n){
           const u = base.bloques[base.bloques.length - 1];
-          base.bloques.push({porFila: u.porFila, fin: u.fin + 100, ajustes: {}});
+          base.bloques.push({porFila: u.porFila, fin: u.fin + 100, ajustes: {}, alinear: {}});
         }
         base.bloques.length = n;
         pintarCantidad(); pintarBloques();
@@ -455,6 +474,9 @@ function formulario(item){
     base.movidos.forEach((m, i) => filas.push(fila(`${m.num} → 1.ª fila, bloque ${m.bloque + 1}`, () => base.movidos.splice(i, 1))));
     base.bloques.forEach((b, i) => Object.entries(b.ajustes).forEach(([f, v]) =>
       filas.push(fila(`Bloque ${i + 1}, fila ${letraFila(+f)}: ${v} sillas`, () => delete b.ajustes[f]))));
+    base.bloques.forEach((b, i) => Object.entries(b.alinear || {}).forEach(([f, v]) =>
+      filas.push(fila(`Bloque ${i + 1}, fila ${letraFila(+f)}: pegada a la ${v === 'izq' ? 'izquierda' : 'derecha'}`,
+        () => delete b.alinear[f]))));
     zonaExc.replaceChildren(...(filas.length ? [h('label', {}, 'Excepciones'), ...filas] : []));
   }
 
@@ -506,7 +528,7 @@ function deshacer(){
 }
 
 /* Aplica una distribución nueva. Si afecta a alguien ya ubicado, avisa. */
-function cambiar(nueva){
+function cambiar(nueva, mensaje){
   const antes = plano.puestos, despues = calcular(nueva).puestos;
   const desaparecen = actual.ocupados.filter(n => !despues.has(n));
   const semueven = actual.ocupados.filter(n => {
@@ -519,7 +541,7 @@ function cambiar(nueva){
     actual.ocupados = actual.ocupados.filter(n => despues.has(n));
     respaldar(); refrescar();
     if(semueven.length) avisar(`Cambiaron de silla ${semueven.length} ya ubicados (${semueven.slice(0, 4).join(', ')}${semueven.length > 4 ? '…' : ''}). Su birrete se movió.`, true);
-    else avisar('Distribución actualizada.', true);
+    else avisar(mensaje || 'Distribución actualizada.', true);
   };
   if(desaparecen.length)
     confirmar('Hay graduandos sentados', `Con este cambio desaparecen puestos ya ubicados: ${desaparecen.join(', ')}.`,
@@ -579,7 +601,28 @@ function opcionesPuesto(){
     cerrar(); cambiar(d);
   };
 
+  // Fila incompleta: se puede pegar a la izquierda o a la derecha (vista del graduando mirando a la tarima)
+  const incompleta = s.largo < s.bAncho;
+  const nB = actual.dist.bloques.length;
+  const alinearFila = valor => {
+    const d = copia(), b = d.bloques[s.b];
+    b.alinear = b.alinear || {};
+    if(valor) b.alinear[s.f] = valor; else delete b.alinear[s.f];
+    cerrar();
+    cambiar(d, valor ? `Fila ${letraFila(s.f)} pegada a la ${valor === 'izq' ? 'izquierda' : 'derecha'}.`
+                     : `Fila ${letraFila(s.f)} con alineación automática.`);
+  };
+  const opcionAlin = (valor, texto, sub) => h('button', {type: 'button',
+    'aria-pressed': valor ? s.alin === valor : !s.alin, onclick: () => alinearFila(valor)}, texto, h('small', {}, sub));
+
   ventana('Puesto ' + num,
+    incompleta && h('label', {}, `Fila ${letraFila(s.f)}: ${s.largo} de ${s.bAncho} sillas. Pegar a…`),
+    incompleta && h('div', {class: 'opciones'},
+      opcionAlin('izq', '◀ Izquierda', s.b < nB - 1 ? 'pasillo central' : 'costado'),
+      opcionAlin(null, 'Automática', 'como estaba'),
+      opcionAlin('der', 'Derecha ▶', s.b > 0 ? 'pasillo central' : 'costado')),
+    incompleta && h('p', {style: 'font-size:12px;color:var(--suave)'},
+      'Izquierda y derecha como las ve el graduando mirando a la tarima. Los números no cambian, solo la posición de las sillas.'),
     boton('♿ Mover a la primera fila', () => moverAdelante(num), 'principal'),
     movido && boton('↩ Devolver a su lugar original', () => {
       const d = copia(); d.movidos = d.movidos.filter(m => m.num !== num); cerrar(); cambiar(d); }),
@@ -749,11 +792,10 @@ function dibujar(){
     // Caminos a cada lado del bloque: afuera (junto a la pared) o por el pasillo central.
     geo.bloques.push({der: u0 - (i === 0 ? 42 : 10), izq: u0 + anchoBloque + (i === n - 1 ? 42 : 10)});
     b.filas.forEach((fila, f) => {
-      // El primer bloque se alinea al pasillo: la silla extra sobresale hacia afuera.
-      const corr = (i === 0 && n > 1) ? (b.ancho - Math.max(fila.length, b.porFila)) * SW : 0;
+      // La posición de la fila dentro del bloque (pasillo, alineación manual) ya viene calculada en el plano.
       const v = inicioSillas + f * FH;
       fila.forEach((num, c) => {
-        const u = u0 + corr + c * SW;
+        const u = u0 + (plano.puestos.get(num).off + c) * SW;
         const g = s('g', {'data-n': num, style: 'cursor:pointer'});
         g.append(silla(u, v));
         const r = rect(u, v, SW, FH), cx = r.x + SW / 2, cy = r.y + (desdeTarima ? FH - 21 : 21);
