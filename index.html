@@ -54,9 +54,9 @@
   /* ---------- Mapa ---------- */
   #zonaMapa{flex:1;min-height:0;position:relative;background:#2f4858}
   #mapa{width:100%;height:100%;display:block;touch-action:none}
-  .flotantes{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+  .flotantes{position:absolute;right:6px;top:4px;display:flex;gap:6px}
   .flotantes button{width:36px;height:36px;border-radius:50%;background:#ffffffd9;box-shadow:0 2px 6px #0005;font-size:19px;font-weight:700}
-  #aviso{position:absolute;left:8px;right:56px;top:8px;background:#14213df2;color:#fff;border-radius:12px;padding:9px 12px;
+  #aviso{position:absolute;left:8px;right:8px;top:46px;background:#14213df2;color:#fff;border-radius:12px;padding:9px 12px;
     font-size:13px;display:flex;gap:10px;align-items:center;z-index:5}
   #aviso button{color:var(--oro);font-weight:800;white-space:nowrap}
 
@@ -240,13 +240,21 @@ function nombreBloque(b, total){
   return total === 1 ? 'Bloque único' : 'Bloque ' + (b + 1);     // igual que los letreros del mapa
 }
 
+/* Lado(s) por donde conviene entrar. 'der'/'izq' son del graduando que mira a la tarima.
+   Las sillas del medio devuelven los dos lados. La usan el texto y las flechas. */
+function ladosDeEntrada(s){
+  const desdeDer = s.c + 1, desdeIzq = s.ancho - s.c;
+  if(Math.abs(desdeDer - desdeIzq) <= 1) return ['der', 'izq'];
+  return desdeDer < desdeIzq ? ['der'] : ['izq'];
+}
+
 /* Frase para decirle al graduando por dónde entrar a su fila */
 function indicacionEntrada(s, total){
   const desdeDer = s.c + 1;               // silla contada desde la derecha del graduando
   const desdeIzq = s.ancho - s.c;         // silla contada desde su izquierda
   const lugarDer = s.b === 0 ? 'costado' : 'pasillo central';
   const lugarIzq = s.b === total - 1 ? 'costado' : 'pasillo central';
-  if(Math.abs(desdeDer - desdeIzq) <= 1)
+  if(ladosDeEntrada(s).length === 2)
     return `Entre por cualquier lado · ${Math.min(desdeDer, desdeIzq)}.ª silla`;
   return desdeDer < desdeIzq
     ? `Entre por la DERECHA (${lugarDer}) · ${desdeDer}.ª silla`
@@ -602,7 +610,8 @@ const TARIMA = 100, FRENTE = 40, ATRAS = 62, INVITADOS = 96;
 let medidas = {W: 0, H: 0};
 let vista = {x: 0, y: 0, w: 100, h: 100};   // parte del mapa que se ve (zoom)
 let ampliado = false;                        // true si la persona hizo zoom o arrastró
-let posiciones = new Map();                 // etiqueta -> centro en el dibujo
+let posiciones = new Map();
+let geo = null;                              // pasillos y entrada, para trazar la ruta                 // etiqueta -> centro en el dibujo
 
 function s(tipo, atributos = {}, texto){
   const e = document.createElementNS(NS, tipo);
@@ -709,11 +718,14 @@ function dibujar(){
 
   // Bloques de sillas
   posiciones = new Map();
+  geo = {bloques: [], finSillas, puertaU: W - 3};
   let u0 = MARGEN + (W - MARGEN * 2 - anchos.reduce((a, b) => a + b, 0) - PASILLO * (n - 1)) / 2;
   const ocupados = new Set(actual.ocupados);
   const capas = s('g');
   plano.bloques.forEach((b, i) => {
     const anchoBloque = anchos[i];
+    // Caminos a cada lado del bloque: afuera (junto a la pared) o por el pasillo central.
+    geo.bloques.push({der: u0 - (i === 0 ? 42 : 10), izq: u0 + anchoBloque + (i === n - 1 ? 42 : 10)});
     b.filas.forEach((fila, f) => {
       // El primer bloque se alinea al pasillo: la silla extra sobresale hacia afuera.
       const corr = (i === 0 && n > 1) ? (b.ancho - Math.max(fila.length, b.porFila)) * SW : 0;
@@ -723,7 +735,7 @@ function dibujar(){
         const g = s('g', {'data-n': num, style: 'cursor:pointer'});
         g.append(silla(u, v));
         const r = rect(u, v, SW, FH), cx = r.x + SW / 2, cy = r.y + (desdeTarima ? FH - 21 : 21);
-        posiciones.set(num, {x: cx, y: cy, b: i, f});
+        posiciones.set(num, {x: cx, y: cy, b: i, f, u: u + SW / 2, v});
         if(ocupados.has(num)) g.append(birrete(cx, cy));
         g.append(s('text', {x: cx, y: cy + .5, 'text-anchor': 'middle', 'dominant-baseline': 'central',
           'font-size': num.length > 3 ? 12 : 14, 'font-weight': 800,
@@ -736,11 +748,6 @@ function dibujar(){
       if(i === n - 1) capas.append(letraDeFila(u0 + anchoBloque + 22, v + 22, f));
     });
     svg.append(letrero(u0 + anchoBloque / 2, TARIMA + FRENTE / 2, 'BLOQUE ' + (i + 1), 18));
-    if(i === n - 1){     // los graduandos entran por detrás del último bloque
-      svg.append(s('rect', {...rect(u0 + anchoBloque / 2 - 112, finSillas + 9, 224, 49), rx: 12, fill: '#10296b'}));   // fondo para que se lea
-      svg.append(letrero(u0 + anchoBloque / 2, finSillas + 22, desdeTarima ? '▼ ▼ ▼' : '▲ ▲ ▲', 15, '#7dffb0'));
-      svg.append(letrero(u0 + anchoBloque / 2, finSillas + 44, 'ENTRADA GRADUANDOS', 17, '#7dffb0'));
-    }
     if(i < n - 1){       // hay un pasillo a continuación de este bloque
       const p = punto(u0 + anchoBloque + PASILLO / 2, inicioSillas + filasMax * FH / 2);
       const t = letrero(u0 + anchoBloque + PASILLO / 2, inicioSillas + filasMax * FH / 2, 'PASILLO CENTRAL',
@@ -751,6 +758,11 @@ function dibujar(){
     u0 += anchoBloque + PASILLO;
   });
   svg.append(capas);
+
+  // Puerta de graduandos: costado izquierdo (mirando a la tarima), atrás del último bloque
+  svg.append(s('rect', {...rect(W - 7, finSillas + 16, 7, 30), fill: '#7dffb0', stroke: '#10296b', 'stroke-width': 2}));
+  svg.append(s('rect', {...rect(W - 240, finSillas + 16, 228, 30), rx: 9, fill: '#10296b'}));
+  svg.append(letrero(W - 126, finSillas + 31, desdeTarima ? 'ENTRADA GRADUANDOS ◀' : '▶ ENTRADA GRADUANDOS', 16, '#7dffb0'));
 
   // Zona de invitados
   const vInv = finSillas + ATRAS;
@@ -765,7 +777,30 @@ function dibujar(){
   marcar();
 }
 
-/* Resalta el puesto seleccionado con un aro y un globo que siempre se lee */
+/* Flecha punteada desde la entrada hasta la silla:
+   pasillo de atrás -> costado o pasillo central -> por delante de la fila -> silla */
+function trazarRuta(capa, p, lado, radio, escala){
+  const camino = geo.bloques[p.b][lado];
+  const delante = p.v + 1;                       // espacio libre frente a la fila
+  const atras = geo.finSillas + 4;               // pasillo de atrás
+  const sentido = p.u > camino ? 1 : -1;
+  const dv = p.v + 21 - delante;                 // la flecha termina justo en el borde del aro
+  const fin = p.u - sentido * Math.sqrt(Math.max(radio * radio - dv * dv, 0));
+  const pts = [[geo.puertaU, geo.finSillas + 16], [geo.puertaU, atras], [camino, atras],
+               [camino, delante], [fin, delante]].map(([u, v]) => punto(u, v));
+  const d = 'M' + pts.map(q => `${q.x} ${q.y}`).join(' L');
+  const grosor = Math.max(3.5, 2.3 * escala);
+  const trazo = {d, fill: 'none', 'stroke-linejoin': 'round', 'stroke-linecap': 'round'};
+  capa.append(s('path', {...trazo, stroke: '#fff', 'stroke-width': grosor * 2}),
+              s('path', {...trazo, stroke: '#d3094f', 'stroke-width': grosor, 'stroke-dasharray': `${grosor * 2} ${grosor * 1.8}`}));
+  // Punta de la flecha, mirando hacia la silla
+  const t = pts[pts.length - 1], dir = Math.sign(punto(p.u, delante).x - punto(camino, delante).x) || 1;
+  const L = grosor * 3;
+  capa.append(s('path', {d: `M${t.x + dir * L * .35} ${t.y} L${t.x - dir * L * .75} ${t.y - L * .65} L${t.x - dir * L * .75} ${t.y + L * .65}Z`,
+    fill: '#d3094f', stroke: '#fff', 'stroke-width': grosor * .35, 'stroke-linejoin': 'round'}));
+}
+
+/* Resalta el puesto seleccionado con la ruta, un aro y un globo que siempre se lee */
 function marcar(){
   const capa = $('mapa').querySelector('#marca');
   if(!capa) return;
@@ -775,10 +810,13 @@ function marcar(){
   const escala = Math.max(vista.w / ($('mapa').clientWidth || 360), .5);   // unidades del mapa por píxel
   capa.setAttribute('pointer-events', 'none');
   const radio = Math.max(25, 13 * escala);     // nunca más pequeño que unos 13 px en pantalla
+  for(const lado of ladosDeEntrada(plano.puestos.get(elegido))) trazarRuta(capa, p, lado, radio, escala);
   capa.append(s('circle', {cx: p.x, cy: p.y, r: radio, fill: 'none', stroke: '#fff', 'stroke-width': Math.max(8, 5 * escala)}),
               s('circle', {cx: p.x, cy: p.y, r: radio, fill: 'none', stroke: '#d3094f', 'stroke-width': Math.max(4.5, 3 * escala)}));
   const tam = 19 * escala, ancho = tam * (.75 * elegido.length + 1), alto = tam * 1.5;
-  const arriba = p.y - radio - 5 - alto > vista.y;
+  let arriba = desdeTarima;                        // la ruta llega por el lado de la tarima
+  if(arriba && p.y - radio - 5 - alto < vista.y) arriba = false;
+  if(!arriba && p.y + radio + 5 + alto > vista.y + vista.h) arriba = true;
   const gy = arriba ? p.y - radio - 4 - alto : p.y + radio + 4;
   // El globo nunca se sale por los lados de la pantalla.
   const gx = Math.min(Math.max(p.x, vista.x + ancho / 2 + 4), vista.x + vista.w - ancho / 2 - 4);
