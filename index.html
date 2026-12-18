@@ -102,6 +102,7 @@
   #hoja .btn{width:100%;margin-top:8px;flex:none;display:block}
   #hoja .dos .btn{flex:1;width:auto}     /* dos botones lado a lado, ambos visibles */
   label{display:block;font-size:13px;font-weight:700;margin-top:10px}
+  select{width:100%;height:44px;border:2px solid #d5d9e8;border-radius:10px;padding:0 8px;margin-top:4px;background:#fff;font-size:16px}
   input[type=text],input[type=date],input[type=number]{width:100%;height:44px;border:2px solid #d5d9e8;border-radius:10px;
     padding:0 10px;margin-top:4px;background:#fff;font-size:17px}
   fieldset{border:2px solid #e3e6f1;border-radius:12px;padding:4px 10px 10px;margin-top:12px}
@@ -181,7 +182,7 @@
    Los ubicados se guardan POR NÚMERO, por eso el birrete sigue al graduando.
    ===================================================================== */
 
-const VERSION = 'v2.3';     // SUBIR ESTE NÚMERO en cada cambio: así los celulares saben que hay algo nuevo
+const VERSION = 'v3.0';     // SUBIR ESTE NÚMERO en cada cambio: así los celulares saben que hay algo nuevo
 const $ = id => document.getElementById(id);
 const CLAVE = 'pgu-respaldo';          // nombre del respaldo temporal en el celular
 const HORAS_RESPALDO = 12;             // pasado este tiempo, el respaldo se descarta
@@ -215,14 +216,23 @@ function calcular(dist){
     if(b >= 0) secuencias[b].splice(secuencias[b].indexOf(x.despues) + 1, 0, x.etiqueta);
   }
 
-  // Paso 3: puestos movidos a la primera fila.
+  // Paso 3: puestos movidos a otra fila (cualquier bloque, cualquier fila; por defecto la 1.ª).
   const adicionales = dist.bloques.map(() => []);
-  // "Hueco": el puesto sale de su fila y NO se corren los demás números; esa fila solo queda con una silla menos.
-  const huecos = dist.bloques.map(() => ({}));       // huecos[bloque][fila] = sillas que se restan
+  // "Hueco": el puesto sale de su fila y NO se corren los demás números; su casilla queda vacía.
+  const huecos = dist.bloques.map(() => ({}));           // huecos[bloque][fila] = sillas que se restan
   const casillasVacias = dist.bloques.map(() => ({}));   // casillasVacias[bloque][fila] = casillas que quedan vacías
+  // Si el puesto movido con "hueco" era de los ÚLTIMOS del bloque, su silla no queda vacía: pasa a ser una silla sin número.
+  const enHueco = m => m.modo !== 'fila' && m.hueco && secuencias[m.bloque];
+  const cola = dist.bloques.map(() => 0), esCola = new Set();
+  secuencias.forEach((sec, ob) => {
+    for(let k = sec.length - 1; k >= 0; k--){
+      if(!dist.movidos.some(m => m.num === sec[k] && enHueco(m))) break;
+      esCola.add(sec[k]); cola[ob]++;
+    }
+  });
   for(const m of dist.movidos){
     const ob = bloqueDe(m.num);
-    if(ob < 0 || m.modo === 'fila' || !m.hueco) continue;
+    if(ob < 0 || m.modo === 'fila' || !m.hueco || esCola.has(m.num)) continue;
     const bo = dist.bloques[ob], idx = secuencias[ob].indexOf(m.num);
     let ini = 0, fila = 0;                           // fila donde cae el número con el reparto normal
     while(idx >= ini + (bo.ajustes[fila] || bo.porFila)){ ini += bo.ajustes[fila] || bo.porFila; fila++; }
@@ -233,44 +243,61 @@ function calcular(dist){
     const origen = bloqueDe(m.num);
     if(origen < 0 || !secuencias[m.bloque]) continue;
     secuencias[origen].splice(secuencias[origen].indexOf(m.num), 1);   // sale de su sitio
-    if(m.modo === 'fila') secuencias[m.bloque].splice(m.pos - 1, 0, m.num);  // usa una silla normal: corre los demás
-    else adicionales[m.bloque].push(m);                                  // silla adicional: no quita silla a nadie
+    if(m.modo === 'fila'){                                             // usa una silla normal: corre los demás
+      const bd = dist.bloques[m.bloque];
+      let ini = 0;
+      for(let f = 0; f < (m.fila || 0); f++) ini += Math.max(1, (bd.ajustes[f] || bd.porFila) - (huecos[m.bloque][f] || 0));
+      secuencias[m.bloque].splice(ini + m.pos - 1, 0, m.num);
+    }else adicionales[m.bloque].push(m);                               // silla adicional: no quita silla a nadie
   }
 
-  // Paso 4: repartir cada bloque en filas.
-  const puestos = new Map();   // etiqueta -> {b, f, c, largo, ancho}
+  // Paso 4: repartir cada bloque en filas. Las sillas sin número (null) van al final del bloque.
+  const puestos = new Map();   // etiqueta -> {b, f, c, largo, existen, ancho}
   const bloques = dist.bloques.map((b, i) => {
-    const sec = secuencias[i], filas = [];
+    const sec = secuencias[i], filas = [], blancas = [];
+    const completa = sec.concat(Array((b.libres || 0) + cola[i]).fill(null));
     let p = 0;
-    while(p < sec.length || (filas.length === 0 && adicionales[i].length)){
+    while(p < completa.length || (filas.length === 0 && adicionales[i].length)){
       const tam = Math.max(1, (b.ajustes[filas.length] || b.porFila) - (huecos[i][filas.length] || 0));   // una fila puede tener +1 o -1 sillas
-      filas.push(sec.slice(p, p + tam));
+      const trozo = completa.slice(p, p + tam);
+      filas.push(trozo.filter(x => x !== null));
+      blancas.push(trozo.filter(x => x === null).length);
       p += tam;
     }
-    [...adicionales[i]].sort((x, y) => x.pos - y.pos)
-      .forEach(m => filas[0].splice(Math.min(m.pos - 1, filas[0].length), 0, m.num));
-    const ancho = Math.max(b.porFila, ...filas.map(f => f.length));
+    // Sillas adicionales: se agregan a su fila (la 1.ª por defecto) sin quitarle la silla a nadie.
+    const conExtra = new Set();
+    [...adicionales[i]].sort((x, y) => (x.fila || 0) - (y.fila || 0) || x.pos - y.pos).forEach(m => {
+      const f = Math.min(m.fila || 0, filas.length - 1);
+      filas[f].splice(Math.min(m.pos - 1, filas[f].length), 0, m.num);
+      conExtra.add(f);
+    });
+    const datos = filas.map((fila, f) => ({
+      existen: fila.length + blancas[f],      // sillas que existen en la fila (con y sin número)
+      vacias: conExtra.has(f) ? [] : [...(casillasVacias[i][f] || [])].sort((x, y) => x - y)
+    }));
+    const ancho = Math.max(b.porFila, ...datos.map(d => d.existen + d.vacias.length));
+    const offs = [], inicioBlancas = [];
     filas.forEach((fila, f) => {
       // Alineación manual de una fila incompleta: 'izq' o 'der' (como la ve el graduando mirando a la tarima).
       // 'der' = pegada al lado donde empieza la fila (c = 0); 'izq' = pegada al lado contrario.
-      const pedida = (b.alinear || {})[f];
-      const alin = fila.length < ancho && (pedida === 'izq' || pedida === 'der') ? pedida : null;
+      const pedida = (b.alinear || {})[f], {existen} = datos[f];
+      const alin = existen < ancho && (pedida === 'izq' || pedida === 'der') ? pedida : null;
+      const vacias = alin ? [] : datos[f].vacias;     // con alineación manual no se respetan los huecos
+      const ocupa = existen + vacias.length;
       // off = sillas vacías antes de la primera silla. Sin alineación manual se conserva el comportamiento de siempre:
       // el primer bloque se arrima al pasillo y la silla extra sobresale hacia afuera.
-      const off = alin === 'izq' ? ancho - fila.length
+      const off = alin === 'izq' ? ancho - existen
                 : alin === 'der' ? 0
-                : (i === 0 && dist.bloques.length > 1) ? ancho - Math.max(fila.length, b.porFila) : 0;
-      // Casilla de dibujo de cada silla. Normal: c. Con "hueco" (y sin alineación manual) las sillas conservan
-      // su casilla original y la del puesto que se fue queda vacía. La 1.ª fila no (puede tener sillas adicionales).
-      const vacias = (!alin && !(f === 0 && adicionales[i].length)) ? [...(casillasVacias[i][f] || [])].sort((x, y) => x - y) : [];
+                : (i === 0 && dist.bloques.length > 1) ? ancho - Math.max(ocupa, b.porFila) : 0;
+      offs.push(off); inicioBlancas.push(fila.length + vacias.length);
       fila.forEach((num, c) => {
         let casilla = c;
         for(const v of vacias) if(casilla >= v) casilla++;
-        puestos.set(num, {b: i, f, c, casilla, largo: fila.length, ancho: Math.max(b.porFila, fila.length), filas: filas.length,
+        puestos.set(num, {b: i, f, c, casilla, largo: fila.length, existen, ancho: Math.max(b.porFila, existen), filas: filas.length,
                           alin, off, bAncho: ancho});
       });
     });
-    return {filas, ancho, porFila: b.porFila};
+    return {filas, blancas, offs, inicioBlancas, ancho, porFila: b.porFila};
   });
   return {bloques, puestos};
 }
@@ -284,7 +311,7 @@ function nombreBloque(b, total){
 /* Lado(s) por donde conviene entrar. 'der'/'izq' son del graduando que mira a la tarima.
    Las sillas del medio devuelven los dos lados. La usan el texto y las flechas. */
 function ladosDeEntrada(s){
-  const desdeDer = s.c + 1, desdeIzq = s.largo - s.c;     // largo = sillas con número en la fila
+  const desdeDer = s.c + 1, desdeIzq = s.existen - s.c;   // existen = sillas de la fila (con y sin número)
   if(desdeDer === desdeIzq) return ['der', 'izq'];
   return desdeDer < desdeIzq ? ['der'] : ['izq'];
 }
@@ -292,7 +319,7 @@ function ladosDeEntrada(s){
 /* Frase para decirle al graduando por dónde entrar a su fila */
 function indicacionEntrada(s, total){
   const desdeDer = s.c + 1;               // silla contada desde la derecha del graduando
-  const desdeIzq = s.largo - s.c;         // silla contada desde su izquierda
+  const desdeIzq = s.existen - s.c;        // silla contada desde su izquierda
   const lugarDer = s.b === 0 ? 'costado' : 'pasillo central';
   const lugarIzq = s.b === total - 1 ? 'costado' : 'pasillo central';
   if(ladosDeEntrada(s).length === 2)
@@ -322,7 +349,9 @@ function limpiarDistribucion(d){
     const alinear = {};
     for(const [f, v] of Object.entries(b.alinear || {}))
       if(/^\d{1,3}$/.test(f) && (v === 'izq' || v === 'der')) alinear[f] = v;
-    return {porFila: b.porFila, fin: b.fin, ajustes, alinear};
+    const libres = b.libres == null || Number.isNaN(b.libres) ? 0 : b.libres;     // sillas sin número al final del bloque
+    if(!esEntero(libres, 0, 400)) throw new Error('Las sillas sin número no son válidas');
+    return {porFila: b.porFila, fin: b.fin, ajustes, alinear, ...(libres > 0 ? {libres} : {})};
   });
   return {
     app: 'puestos-graduandos', version: 1,
@@ -333,8 +362,10 @@ function limpiarDistribucion(d){
       .filter(x => x && esEtiqueta(x.despues) && esEtiqueta(x.etiqueta))
       .map(x => ({despues: x.despues, etiqueta: x.etiqueta})),
     movidos: (Array.isArray(d.movidos) ? d.movidos : []).slice(0, 100)
-      .filter(m => m && esEtiqueta(m.num) && esEntero(m.bloque, 0, bloques.length - 1) && esEntero(m.pos, 1, 31))
+      .filter(m => m && esEtiqueta(m.num) && esEntero(m.bloque, 0, bloques.length - 1) && esEntero(m.pos, 1, 31)
+                   && (m.fila == null || esEntero(m.fila, 0, 99)))
       .map(m => ({num: m.num, bloque: m.bloque, pos: m.pos, modo: m.modo === 'fila' ? 'fila' : 'extra',
+                  ...(m.fila > 0 ? {fila: m.fila} : {}),
                   ...(m.modo !== 'fila' && m.hueco === true ? {hueco: true} : {})}))
   };
 }
@@ -456,13 +487,14 @@ function formulario(item){
   const fecha = h('input', {type: 'date', value: base.fecha, oninput: () => {
     if(!nombreTocado) nombre.value = 'Grados ' + fecha.value; }});
   const zonaBloques = h('div'), resumen = h('p'), error = h('p', {class: 'error'});
-  const campo = (valor, alCambiar) => h('input', {type: 'number', inputmode: 'numeric', min: 1, value: valor,
+  const campo = (valor, alCambiar, min = 1) => h('input', {type: 'number', inputmode: 'numeric', min, value: valor,
     oninput: e => { alCambiar(parseInt(e.target.value, 10)); pintarResumen(); }});
 
   function pintarResumen(){
     let previo = 0;
     const partes = base.bloques.map((b, i) => {
-      const t = b.fin > previo ? `Bloque ${i + 1}: del ${previo + 1} al ${b.fin}` : `Bloque ${i + 1}: revisa el último número`;
+      const t = b.fin > previo ? `Bloque ${i + 1}: del ${previo + 1} al ${b.fin}` + (b.libres > 0 ? ` (+${b.libres} sin número)` : '')
+                               : `Bloque ${i + 1}: revisa el último número`;
       previo = b.fin || previo;
       return t;
     });
@@ -474,7 +506,8 @@ function formulario(item){
       h('legend', {}, `Bloque ${i + 1}` + (i === 0 ? ' (izquierda desde la tarima)' : '')),
       h('div', {class: 'dos'},
         h('label', {}, 'Sillas por fila', campo(b.porFila, v => b.porFila = v)),
-        h('label', {}, 'Último número', campo(b.fin, v => b.fin = v))))));
+        h('label', {}, 'Último número', campo(b.fin, v => b.fin = v))),
+      h('label', {}, 'Sillas sin número al final del bloque', campo(b.libres || 0, v => b.libres = Number.isNaN(v) ? 0 : v, 0)))));
     pintarResumen();
   }
   const cantidad = h('div', {class: 'opciones'});
@@ -497,7 +530,7 @@ function formulario(item){
     const fila = (texto, quitar) => h('div', {class: 'fila-exc'}, h('span', {}, texto),
       h('button', {type: 'button', onclick: () => { quitar(); pintarExcepciones(); }}, 'Quitar'));
     base.letras.forEach(x => filas.push(fila(`Puesto adicional ${x.etiqueta}`, () => quitarLetra(base, x.etiqueta))));
-    base.movidos.forEach((m, i) => filas.push(fila(`${m.num} → 1.ª fila, bloque ${m.bloque + 1}`, () => base.movidos.splice(i, 1))));
+    base.movidos.forEach((m, i) => filas.push(fila(`${m.num} → fila ${letraFila(m.fila || 0)}, bloque ${m.bloque + 1}`, () => base.movidos.splice(i, 1))));
     base.bloques.forEach((b, i) => Object.entries(b.ajustes).forEach(([f, v]) =>
       filas.push(fila(`Bloque ${i + 1}, fila ${letraFila(+f)}: ${v} sillas`, () => delete b.ajustes[f]))));
     base.bloques.forEach((b, i) => Object.entries(b.alinear || {}).forEach(([f, v]) =>
@@ -591,7 +624,8 @@ function opcionesPuesto(){
   const movido = actual.dist.movidos.find(m => m.num === num);
   const base = parseInt(num, 10);
 
-  const esUltima = s.f === s.filas - 1;                      // ¿última fila del bloque?
+  const hayBlancas = plano.bloques[s.b].blancas.some(x => x > 0);     // el bloque tiene sillas sin número al final
+  const esUltima = s.f === s.filas - 1 && !hayBlancas;       // ¿última fila del bloque?
   const esUltimoBloque = s.b === actual.dist.bloques.length - 1;
   const ajustarUltima = delta => {
     const d = copia(), b = d.bloques[s.b], fila = plano.bloques[s.b].filas[s.f];
@@ -628,7 +662,7 @@ function opcionesPuesto(){
   };
 
   // Fila incompleta: se puede pegar a la izquierda o a la derecha (vista del graduando mirando a la tarima)
-  const incompleta = s.largo < s.bAncho;
+  const incompleta = s.existen < s.bAncho;
   const nB = actual.dist.bloques.length;
   const alinearFila = valor => {
     const d = copia(), b = d.bloques[s.b];
@@ -642,20 +676,20 @@ function opcionesPuesto(){
     'aria-pressed': valor ? s.alin === valor : !s.alin, onclick: () => alinearFila(valor)}, texto, h('small', {}, sub));
 
   ventana('Puesto ' + num,
-    incompleta && h('label', {}, `Fila ${letraFila(s.f)}: ${s.largo} de ${s.bAncho} sillas. Pegar a…`),
+    incompleta && h('label', {}, `Fila ${letraFila(s.f)}: ${s.existen} de ${s.bAncho} sillas. Pegar a…`),
     incompleta && h('div', {class: 'opciones'},
       opcionAlin('izq', '◀ Izquierda', s.b < nB - 1 ? 'pasillo central' : 'costado'),
       opcionAlin(null, 'Automática', 'como estaba'),
       opcionAlin('der', 'Derecha ▶', s.b > 0 ? 'pasillo central' : 'costado')),
     incompleta && h('p', {style: 'font-size:12px;color:var(--suave)'},
       'Izquierda y derecha como las ve el graduando mirando a la tarima. Los números no cambian, solo la posición de las sillas.'),
-    boton('♿ Mover a la primera fila', () => moverAdelante(num), 'principal'),
+    boton('♿ Mover a otra fila / posición', () => moverAdelante(num), 'principal'),
     movido && boton('↩ Devolver a su lugar original', () => {
       const d = copia(); d.movidos = d.movidos.filter(m => m.num !== num); cerrar(); cambiar(d); }),
     boton(`＋ Crear puesto adicional ${base}A/B…`, agregarLetra),
     actual.dist.letras.some(x => x.etiqueta === num) && boton(`Quitar el puesto adicional ${num}`, () => {
       const d = copia(); quitarLetra(d, num); cerrar(); cambiar(d); }, 'peligro'),
-    h('p', {}, `La fila ${letraFila(s.f)} tiene ${s.largo} sillas.`),
+    h('p', {}, `La fila ${letraFila(s.f)} tiene ${s.existen} sillas.`),
     esUltima && h('p', {}, esUltimoBloque
       ? 'Es la última fila: al quitar o agregar cambia el total de puestos.'
       : `Es la última fila del bloque: el número pasa al Bloque ${s.b + 2} (o viene de él). El total no cambia.`),
@@ -668,55 +702,66 @@ function opcionesPuesto(){
 function moverAdelante(num){
   const previo = actual.dist.movidos.find(m => m.num === num);       // si ya estaba movido, se parte de ahí
   let bloque = previo ? previo.bloque : plano.puestos.get(num).b;
+  let fila = previo ? (previo.fila || 0) : 0;                         // 0 = fila A (la más cercana a la tarima)
   // Tres formas de hacerlo:
-  //  'hueco' = silla ADICIONAL y su fila de origen queda con una silla menos (lo habitual, nadie más se mueve)
+  //  'hueco' = silla ADICIONAL y su lugar de origen queda vacío (lo habitual, nadie más se mueve)
   //  'extra' = silla ADICIONAL y los números siguientes se corren
-  //  'fila'  = ocupa una silla normal de la 1.ª fila
+  //  'fila'  = ocupa una silla normal de la fila elegida
   let modo = !previo ? 'hueco' : previo.modo === 'fila' ? 'fila' : previo.hueco ? 'hueco' : 'extra';
   const zonaB = h('div', {class: 'opciones'}), zonaM = h('div', {class: 'opciones vertical'});
+  const selFila = h('select', {oninput: e => { fila = Number(e.target.value); pintarPista(); error.textContent = ''; }});
   const pista = h('p'), error = h('p', {class: 'error'});
   const pos = h('input', {type: 'number', inputmode: 'numeric', min: 1, value: previo ? previo.pos : 1,
     oninput: () => { error.textContent = ''; }});
 
-  // Cuántas posiciones admite la 1.ª fila del bloque elegido (cuenta las sillas agregadas a esa fila).
+  // Filas del bloque elegido que tienen puestos con número (las de solo sillas sin número no cuentan).
+  const filasConNumero = () => plano.bloques[bloque].filas.map((f, i) => i).filter(i => plano.bloques[bloque].filas[i].length);
+  // Números de la fila elegida, sin contar este ni a quienes fueron movidos allí (confundirían).
+  const propios = () => (plano.bloques[bloque].filas[fila] || []).filter(x => x !== num);
+  // Cuántas posiciones admite la fila elegida.
   const limite = () => {
     const b = actual.dist.bloques[bloque];
-    const base = b.ajustes[0] || b.porFila;
-    const otras = actual.dist.movidos.filter(m => m.num !== num && m.bloque === bloque && m.modo !== 'fila').length;
-    return modo === 'fila' ? base : base + otras + 1;       // adicional: también cabe "después de la última"
+    const sillas = propios().length + ((plano.bloques[bloque].blancas[fila]) || 0);   // sillas de la fila sin contar esta
+    return modo === 'fila' ? Math.max(1, sillas) : propios().length + 1;     // adicional: también cabe "después de la última"
   };
   const pintarPista = () => {
-    const fila = plano.bloques[bloque].filas[0].filter(x => x !== num && !actual.dist.movidos.some(m => m.num === x));
-    pista.textContent = `1.ª fila del Bloque ${bloque + 1}: ` + (fila.length ? `del ${fila[0]} al ${fila[fila.length - 1]}. ` : 'vacía. ') +
+    const f = propios().filter(x => !actual.dist.movidos.some(m => m.num === x));
+    pista.textContent = `Fila ${letraFila(fila)} del Bloque ${bloque + 1}: ` + (f.length ? `del ${f[0]} al ${f[f.length - 1]}. ` : 'sin puestos. ') +
       `Con esta opción la posición va de 1 a ${limite()}.`;
   };
   const elegir = (zona, opciones, valor, al) => zona.replaceChildren(...opciones.map(([v, t, sub]) =>
     h('button', {type: 'button', 'aria-pressed': v === valor, onclick: () => al(v)}, t, sub && h('small', {}, sub))));
   const pintar = () => {
     elegir(zonaB, actual.dist.bloques.map((b, i) => [i, 'Bloque ' + (i + 1)]), bloque, v => { bloque = v; pintar(); });
+    const filas = filasConNumero();
+    if(!filas.includes(fila)) fila = filas[0] || 0;
+    selFila.replaceChildren(...filas.map(i => h('option', {value: String(i)}, `Fila ${letraFila(i)}` + (i === 0 ? ' (la más cercana a la tarima)' : ''))));
+    selFila.value = String(fila);
     elegir(zonaM, [
-      ['hueco', 'Silla ADICIONAL · su fila queda con 1 menos', 'Lo habitual: los demás números no se mueven'],
+      ['hueco', 'Silla ADICIONAL · su lugar queda vacío', 'Lo habitual: los demás números no se mueven'],
       ['extra', 'Silla ADICIONAL · se corren los números', 'La fila de donde sale se completa con los siguientes'],
-      ['fila',  'Usa una silla de la 1.ª fila', 'Los números de esa fila se corren']], modo, v => { modo = v; pintar(); });
+      ['fila',  'Usa una silla de esa fila', 'Los números de esa fila se corren']], modo, v => { modo = v; pintar(); });
     pintarPista(); error.textContent = '';
   };
   pintar();
-  ventana(`Mover el ${num} a la primera fila`,
+  ventana(`Mover el ${num}`,
     h('label', {}, '¿En qué bloque?'), zonaB,
+    h('label', {}, '¿En qué fila?'), selFila,
     h('label', {}, '¿Cómo?'), zonaM,
-    h('label', {}, 'Posición en la 1.ª fila (1 = donde va el primer número de la fila)', pos),
+    h('label', {}, 'Posición en esa fila (1 = donde va el primer número de la fila)', pos),
     pista, error,
     boton('Mover', () => {
       const v = Number(pos.value), max = limite();
       if(!Number.isInteger(v) || v < 1){ error.textContent = 'Escribe una posición desde 1.'; return; }
       if(v > max){
-        error.textContent = `La posición ${v} supera la cantidad de puestos de la 1.ª fila del Bloque ${bloque + 1}: con esta opción va de 1 a ${max}.` +
+        error.textContent = `La posición ${v} supera la cantidad de puestos de la fila ${letraFila(fila)} del Bloque ${bloque + 1}: con esta opción va de 1 a ${max}.` +
           ' Si la fila tiene más sillas, agrégalas antes con Cambiar → Agregar 1 silla.';
         return;
       }
       const d = JSON.parse(JSON.stringify(actual.dist));
       d.movidos = d.movidos.filter(m => m.num !== num);
-      d.movidos.push({num, bloque, modo: modo === 'fila' ? 'fila' : 'extra', pos: v, ...(modo === 'hueco' ? {hueco: true} : {})});
+      d.movidos.push({num, bloque, modo: modo === 'fila' ? 'fila' : 'extra', pos: v, ...(fila > 0 ? {fila} : {}),
+                      ...(modo === 'hueco' ? {hueco: true} : {})});
       cerrar(); cambiar(d);
     }, 'principal'),
     boton('Cancelar', cerrar));
@@ -851,6 +896,12 @@ function dibujar(){
     b.filas.forEach((fila, f) => {
       // La posición de la fila dentro del bloque (pasillo, alineación manual) ya viene calculada en el plano.
       const v = inicioSillas + f * FH;
+      // Sillas sin número (al final del bloque): atenuadas, sin número y sin respuesta al toque.
+      for(let k = 0; k < b.blancas[f]; k++){
+        const g = s('g', {opacity: .42});
+        g.append(silla(u0 + (b.offs[f] + b.inicioBlancas[f] + k) * SW, v));
+        capas.append(g);
+      }
       fila.forEach((num, c) => {
         const u = u0 + (plano.puestos.get(num).off + plano.puestos.get(num).casilla) * SW;
         const g = s('g', {'data-n': num, style: 'cursor:pointer'});
