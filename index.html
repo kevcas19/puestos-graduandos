@@ -182,7 +182,7 @@
    Los ubicados se guardan POR NÚMERO, por eso el birrete sigue al graduando.
    ===================================================================== */
 
-const VERSION = 'v3.0';     // SUBIR ESTE NÚMERO en cada cambio: así los celulares saben que hay algo nuevo
+const VERSION = 'v3.1';     // SUBIR ESTE NÚMERO en cada cambio: así los celulares saben que hay algo nuevo
 const $ = id => document.getElementById(id);
 const CLAVE = 'pgu-respaldo';          // nombre del respaldo temporal en el celular
 const HORAS_RESPALDO = 12;             // pasado este tiempo, el respaldo se descarta
@@ -221,13 +221,13 @@ function calcular(dist){
   // "Hueco": el puesto sale de su fila y NO se corren los demás números; su casilla queda vacía.
   const huecos = dist.bloques.map(() => ({}));           // huecos[bloque][fila] = sillas que se restan
   const casillasVacias = dist.bloques.map(() => ({}));   // casillasVacias[bloque][fila] = casillas que quedan vacías
-  // Si el puesto movido con "hueco" era de los ÚLTIMOS del bloque, su silla no queda vacía: pasa a ser una silla sin número.
+  // Si el puesto movido con "hueco" era de los ÚLTIMOS del bloque, no deja casilla vacía ni silla sin número: simplemente la fila queda con una silla menos.
   const enHueco = m => m.modo !== 'fila' && m.hueco && secuencias[m.bloque];
-  const cola = dist.bloques.map(() => 0), esCola = new Set();
+  const esCola = new Set();
   secuencias.forEach((sec, ob) => {
     for(let k = sec.length - 1; k >= 0; k--){
       if(!dist.movidos.some(m => m.num === sec[k] && enHueco(m))) break;
-      esCola.add(sec[k]); cola[ob]++;
+      esCola.add(sec[k]);
     }
   });
   for(const m of dist.movidos){
@@ -255,7 +255,7 @@ function calcular(dist){
   const puestos = new Map();   // etiqueta -> {b, f, c, largo, existen, ancho}
   const bloques = dist.bloques.map((b, i) => {
     const sec = secuencias[i], filas = [], blancas = [];
-    const completa = sec.concat(Array((b.libres || 0) + cola[i]).fill(null));
+    const completa = sec.concat(Array(b.libres || 0).fill(null));
     let p = 0;
     while(p < completa.length || (filas.length === 0 && adicionales[i].length)){
       const tam = Math.max(1, (b.ajustes[filas.length] || b.porFila) - (huecos[i][filas.length] || 0));   // una fila puede tener +1 o -1 sillas
@@ -637,6 +637,13 @@ function opcionesPuesto(){
       const tope = esUltimoBloque ? MAX_PUESTOS : d.bloques[s.b + 1].fin - 1;
       const fin = b.fin + delta;
       if(fin <= anterior || fin > tope){ cerrar(); avisar('No se puede: un bloque quedaría sin puestos.'); return; }
+      // Si los últimos números del bloque fueron movidos a otra fila (ej. el 126), la silla de esta fila es la que
+      // sigue siendo la última real (el 125): esos números movidos se corren para no chocar con el cambio.
+      const ultimoReal = parseInt(final, 10);
+      d.movidos.forEach(m => {
+        const n = parseInt(m.num, 10);
+        if(n > ultimoReal && n > anterior && n <= b.fin) m.num = String(n + delta) + m.num.replace(/^\d+/, '');
+      });
       b.fin = fin;
     }
     if(cuantas > b.porFila) b.ajustes[s.f] = cuantas; else delete b.ajustes[s.f];
