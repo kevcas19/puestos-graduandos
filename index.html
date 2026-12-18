@@ -37,6 +37,10 @@
     padding:calc(env(safe-area-inset-top) + 18px) 16px 18px;border-bottom:5px solid var(--oro)}
   .portada img{width:112px;background:#fff;border-radius:50%;padding:7px;aspect-ratio:1;object-fit:contain}
   .portada h1{font-size:23px;margin-top:10px;letter-spacing:-.3px}
+  .portada small{display:block;margin-top:4px;font-size:11px;opacity:.75}
+  #nueva{margin:10px 14px 0;background:#fff3cd;border:2px solid var(--oro);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;font-size:13px;font-weight:700}
+  #nueva span{flex:1}
+  #nueva button{background:var(--azul2);color:#fff;border-radius:10px;padding:9px 14px;font-weight:800}
   .lista{flex:1;overflow:auto;padding:14px}
   .vacio{text-align:center;color:var(--suave);padding:26px 20px;line-height:1.5}
   .tarjeta{display:flex;background:var(--papel);border-radius:14px;box-shadow:0 2px 8px #10296b1a;margin-bottom:10px;overflow:hidden}
@@ -107,6 +111,8 @@
   .opciones{display:flex;gap:6px;margin-top:4px}
   .opciones button{flex:1;border:2px solid #d5d9e8;border-radius:10px;padding:9px 6px;font-size:13px;font-weight:600}
   .opciones button[aria-pressed=true]{border-color:var(--azul2);background:#e4eafc}
+  .opciones.vertical{flex-direction:column}
+  .opciones.vertical button{text-align:left}
   .opciones small{display:block;font-size:11px;font-weight:400;color:var(--suave);margin-top:2px}
   .fila-exc{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #eee;padding:6px 0;font-size:13px}
   .fila-exc button{color:var(--rojo);font-weight:700;padding:6px}
@@ -120,7 +126,9 @@
   <div class="portada">
     <img src="escudo.png" alt="Escudo de la Universidad del Magdalena">
     <h1>Puestos Graduandos Unimag</h1>
+    <small id="ver"></small>
   </div>
+  <div id="nueva" hidden><span></span><button type="button" id="btnActualizar">Actualizar</button></div>
   <div class="lista" id="lista"></div>
   <div class="acciones">
     <button class="btn principal" id="btnNueva">＋ Nueva</button>
@@ -172,6 +180,7 @@
    Los ubicados se guardan POR NÚMERO, por eso el birrete sigue al graduando.
    ===================================================================== */
 
+const VERSION = 'v2.0';     // SUBIR ESTE NÚMERO en cada cambio: así los celulares saben que hay algo nuevo
 const $ = id => document.getElementById(id);
 const CLAVE = 'pgu-respaldo';          // nombre del respaldo temporal en el celular
 const HORAS_RESPALDO = 12;             // pasado este tiempo, el respaldo se descarta
@@ -207,6 +216,16 @@ function calcular(dist){
 
   // Paso 3: puestos movidos a la primera fila.
   const adicionales = dist.bloques.map(() => []);
+  // "Hueco": el puesto sale de su fila y NO se corren los demás números; esa fila solo queda con una silla menos.
+  const huecos = dist.bloques.map(() => ({}));       // huecos[bloque][fila] = sillas que se restan
+  for(const m of dist.movidos){
+    const ob = bloqueDe(m.num);
+    if(ob < 0 || m.modo === 'fila' || !m.hueco) continue;
+    const bo = dist.bloques[ob], idx = secuencias[ob].indexOf(m.num);
+    let ini = 0, fila = 0;                           // fila donde cae el número con el reparto normal
+    while(idx >= ini + (bo.ajustes[fila] || bo.porFila)){ ini += bo.ajustes[fila] || bo.porFila; fila++; }
+    huecos[ob][fila] = (huecos[ob][fila] || 0) + 1;
+  }
   for(const m of dist.movidos){
     const origen = bloqueDe(m.num);
     if(origen < 0 || !secuencias[m.bloque]) continue;
@@ -221,7 +240,7 @@ function calcular(dist){
     const sec = secuencias[i], filas = [];
     let p = 0;
     while(p < sec.length || (filas.length === 0 && adicionales[i].length)){
-      const tam = b.ajustes[filas.length] || b.porFila;    // una fila puede tener +1 o -1 sillas
+      const tam = Math.max(1, (b.ajustes[filas.length] || b.porFila) - (huecos[i][filas.length] || 0));   // una fila puede tener +1 o -1 sillas
       filas.push(sec.slice(p, p + tam));
       p += tam;
     }
@@ -309,7 +328,8 @@ function limpiarDistribucion(d){
       .map(x => ({despues: x.despues, etiqueta: x.etiqueta})),
     movidos: (Array.isArray(d.movidos) ? d.movidos : []).slice(0, 100)
       .filter(m => m && esEtiqueta(m.num) && esEntero(m.bloque, 0, bloques.length - 1) && esEntero(m.pos, 1, 31))
-      .map(m => ({num: m.num, bloque: m.bloque, pos: m.pos, modo: m.modo === 'fila' ? 'fila' : 'extra'}))
+      .map(m => ({num: m.num, bloque: m.bloque, pos: m.pos, modo: m.modo === 'fila' ? 'fila' : 'extra',
+                  ...(m.modo !== 'fila' && m.hueco === true ? {hueco: true} : {})}))
   };
 }
 
@@ -640,26 +660,57 @@ function opcionesPuesto(){
 }
 
 function moverAdelante(num){
-  let bloque = plano.puestos.get(num).b, modo = 'extra';
-  const zonaB = h('div', {class: 'opciones'}), zonaM = h('div', {class: 'opciones'});
-  const pos = h('input', {type: 'number', inputmode: 'numeric', min: 1, value: 1});
-  const elegir = (zona, opciones, valor, al) => zona.replaceChildren(...opciones.map(([v, t]) =>
-    h('button', {type: 'button', 'aria-pressed': v === valor, onclick: () => al(v)}, t)));
+  const previo = actual.dist.movidos.find(m => m.num === num);       // si ya estaba movido, se parte de ahí
+  let bloque = previo ? previo.bloque : plano.puestos.get(num).b;
+  // Tres formas de hacerlo:
+  //  'hueco' = silla ADICIONAL y su fila de origen queda con una silla menos (lo habitual, nadie más se mueve)
+  //  'extra' = silla ADICIONAL y los números siguientes se corren
+  //  'fila'  = ocupa una silla normal de la 1.ª fila
+  let modo = !previo ? 'hueco' : previo.modo === 'fila' ? 'fila' : previo.hueco ? 'hueco' : 'extra';
+  const zonaB = h('div', {class: 'opciones'}), zonaM = h('div', {class: 'opciones vertical'});
+  const pista = h('p'), error = h('p', {class: 'error'});
+  const pos = h('input', {type: 'number', inputmode: 'numeric', min: 1, value: previo ? previo.pos : 1,
+    oninput: () => { error.textContent = ''; }});
+
+  // Cuántas posiciones admite la 1.ª fila del bloque elegido (cuenta las sillas agregadas a esa fila).
+  const limite = () => {
+    const b = actual.dist.bloques[bloque];
+    const base = b.ajustes[0] || b.porFila;
+    const otras = actual.dist.movidos.filter(m => m.num !== num && m.bloque === bloque && m.modo !== 'fila').length;
+    return modo === 'fila' ? base : base + otras + 1;       // adicional: también cabe "después de la última"
+  };
+  const pintarPista = () => {
+    const fila = plano.bloques[bloque].filas[0].filter(x => x !== num && !actual.dist.movidos.some(m => m.num === x));
+    pista.textContent = `1.ª fila del Bloque ${bloque + 1}: ` + (fila.length ? `del ${fila[0]} al ${fila[fila.length - 1]}. ` : 'vacía. ') +
+      `Con esta opción la posición va de 1 a ${limite()}.`;
+  };
+  const elegir = (zona, opciones, valor, al) => zona.replaceChildren(...opciones.map(([v, t, sub]) =>
+    h('button', {type: 'button', 'aria-pressed': v === valor, onclick: () => al(v)}, t, sub && h('small', {}, sub))));
   const pintar = () => {
     elegir(zonaB, actual.dist.bloques.map((b, i) => [i, 'Bloque ' + (i + 1)]), bloque, v => { bloque = v; pintar(); });
-    elegir(zonaM, [['extra', 'Silla ADICIONAL (la 1.ª fila queda con una más)'],
-                   ['fila', 'Usa una silla de la fila (corre los números)']], modo, v => { modo = v; pintar(); });
+    elegir(zonaM, [
+      ['hueco', 'Silla ADICIONAL · su fila queda con 1 menos', 'Lo habitual: los demás números no se mueven'],
+      ['extra', 'Silla ADICIONAL · se corren los números', 'La fila de donde sale se completa con los siguientes'],
+      ['fila',  'Usa una silla de la 1.ª fila', 'Los números de esa fila se corren']], modo, v => { modo = v; pintar(); });
+    pintarPista(); error.textContent = '';
   };
   pintar();
   ventana(`Mover el ${num} a la primera fila`,
     h('label', {}, '¿En qué bloque?'), zonaB,
     h('label', {}, '¿Cómo?'), zonaM,
-    h('label', {}, 'Posición en la fila (1 = primera de izquierda a derecha, vista desde la tarima)', pos),
+    h('label', {}, 'Posición en la 1.ª fila (1 = donde va el primer número de la fila)', pos),
+    pista, error,
     boton('Mover', () => {
+      const v = Number(pos.value), max = limite();
+      if(!Number.isInteger(v) || v < 1){ error.textContent = 'Escribe una posición desde 1.'; return; }
+      if(v > max){
+        error.textContent = `La posición ${v} supera la cantidad de puestos de la 1.ª fila del Bloque ${bloque + 1}: con esta opción va de 1 a ${max}.` +
+          ' Si la fila tiene más sillas, agrégalas antes con Cambiar → Agregar 1 silla.';
+        return;
+      }
       const d = JSON.parse(JSON.stringify(actual.dist));
       d.movidos = d.movidos.filter(m => m.num !== num);
-      const maximo = d.bloques[bloque].porFila + (modo === 'extra' ? 1 : 0);
-      d.movidos.push({num, bloque, modo, pos: Math.min(maximo, Math.max(1, parseInt(pos.value, 10) || 1))});
+      d.movidos.push({num, bloque, modo: modo === 'fila' ? 'fila' : 'extra', pos: v, ...(modo === 'hueco' ? {hueco: true} : {})});
       cerrar(); cambiar(d);
     }, 'principal'),
     boton('Cancelar', cerrar));
@@ -1137,12 +1188,43 @@ new ResizeObserver(() => {
 }).observe($('zonaMapa'));
 
 corto.addEventListener('change', () => { if(actual) pintarTeclado(); });
+/* ---------------------------------------------------------------------
+   12. VERSIONES Y AVISO DE ACTUALIZACIÓN
+   --------------------------------------------------------------------- */
+$('ver').textContent = 'Versión ' + VERSION;
+let versionNueva = null;
+function mostrarNueva(v){
+  versionNueva = v;
+  $('nueva').firstChild.textContent = `Hay una versión nueva (${v}).`;
+  $('nueva').hidden = false;
+  if(!$('vistaMapa').hidden){          // si está en el mapa: aviso breve que no estorba
+    const a = $('aviso');
+    a.replaceChildren(h('span', {style: 'flex:1'}, `Versión nueva ${v}. Actualiza cuando puedas.`),
+                      h('button', {onclick: () => location.reload()}, 'Actualizar'));
+    a.hidden = false; clearTimeout(relojAviso); relojAviso = setTimeout(() => a.hidden = true, 8000);
+  }
+}
+$('btnActualizar').onclick = () => location.reload();     // los distribuciones están en el respaldo: no se pierden
+
+async function buscarVersionNueva(){
+  if(!navigator.onLine || versionNueva) return;
+  try{
+    const t = await (await fetch('index.html?v=' + Date.now(), {cache: 'no-store'})).text();
+    const m = t.match(/const VERSION = '([^']+)'/);
+    if(m && m[1] !== VERSION) mostrarNueva(m[1]);
+  }catch(e){}
+}
+
 restaurar();
 pintarInicio();
 
 // Modo sin internet: solo cuando está publicada en un sitio propio (no en la vista de prueba).
-if('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude){
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+const sirveSW = 'serviceWorker' in navigator && !window.claude && (location.protocol === 'https:' || location.hostname === 'localhost');
+if(sirveSW){
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).catch(() => {});
+  setTimeout(buscarVersionNueva, 3000);                                   // al abrir
+  document.addEventListener('visibilitychange', () => { if(!document.hidden) buscarVersionNueva(); });  // al volver a la app
+  setInterval(buscarVersionNueva, 5 * 60 * 1000);                         // cada 5 minutos
 }
 </script>
 </body>
