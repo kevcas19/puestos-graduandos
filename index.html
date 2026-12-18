@@ -180,7 +180,7 @@
    Los ubicados se guardan POR NÚMERO, por eso el birrete sigue al graduando.
    ===================================================================== */
 
-const VERSION = 'v2.1';     // SUBIR ESTE NÚMERO en cada cambio: así los celulares saben que hay algo nuevo
+const VERSION = 'v2.2';     // SUBIR ESTE NÚMERO en cada cambio: así los celulares saben que hay algo nuevo
 const $ = id => document.getElementById(id);
 const CLAVE = 'pgu-respaldo';          // nombre del respaldo temporal en el celular
 const HORAS_RESPALDO = 12;             // pasado este tiempo, el respaldo se descarta
@@ -423,7 +423,7 @@ function pintarInicio(){
 function menu(item){
   const enMapa = actual === item;
   ventana(item.dist.nombre,
-    boton('📤 Exportar / compartir', () => exportar(item.dist), 'principal'),
+    boton('📤 Exportar / compartir', () => exportar(item), 'principal'),
     boton('✏️ Editar distribución', () => formulario(item)),
     boton('🎓 Quitar todos los birretes', () => confirmar('Quitar birretes',
       'Todas las sillas quedarán libres en este celular.', 'Sí, quitarlos', () => {
@@ -1107,15 +1107,20 @@ function abrir(item){
 /* ---------------------------------------------------------------------
    10. EXPORTAR E IMPORTAR
    --------------------------------------------------------------------- */
-function nombreArchivo(d){
+function nombreArchivo(d, conBirretes){
   const limpio = d.nombre.normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[^A-Za-z0-9 _.-]/g, '').trim().replace(/\s+/g, '-') || 'Grados';
-  return (limpio.includes(d.fecha) ? limpio : `${limpio}-${d.fecha}`) + '.txt';
+  const h = new Date(), z = n => String(n).padStart(2, '0');
+  const marca = conBirretes ? `-ubicados-${z(h.getHours())}${z(h.getMinutes())}` : '';   // distingue el avance del archivo limpio
+  return (limpio.includes(d.fecha) ? limpio : `${limpio}-${d.fecha}`) + marca + '.txt';
 }
 
-async function exportar(dist){
+async function exportar(item, conBirretes = item.ocupados.length > 0){
   // Se usa .txt porque Android no permite compartir archivos .json.
-  const nombre = nombreArchivo(dist), datos = JSON.stringify(dist, null, 1);
+  // Con birretes: el archivo lleva además la lista "ocupados" (los números ya ubicados).
+  const dist = item.dist, hayBirretes = item.ocupados.length > 0, con = conBirretes && hayBirretes;
+  const nombre = nombreArchivo(dist, con);
+  const datos = JSON.stringify(con ? {...dist, ocupados: item.ocupados} : dist, null, 1);
 
   // Caso especial: la página abierta dentro de Claude (vista de prueba).
   if(window.claude && window.claude.use){
@@ -1136,6 +1141,8 @@ async function exportar(dist){
     cerrar();
   };
   ventana('Exportar', h('p', {}, nombre),
+    h('p', {style: 'font-weight:700'}, con ? `🎓 Incluye ${item.ocupados.length} birretes (ubicados).` : 'Distribución limpia, sin birretes.'),
+    hayBirretes && boton(con ? 'Exportar SIN birretes (limpia)' : 'Exportar CON birretes', () => exportar(item, !con)),
     puedeCompartir && boton('📤 Compartir (WhatsApp…)', () =>
       navigator.share({files: [archivo]}).then(cerrar).catch(() => {}), 'principal'),
     boton('⬇ Descargar al celular', descargar, puedeCompartir ? '' : 'principal'),
@@ -1147,10 +1154,16 @@ async function importar(archivos){
   for(const a of archivos){
     try{
       if(a.size > 200000) throw new Error('muy grande');
-      const dist = limpiarDistribucion(JSON.parse(await a.text()));
-      // Si ya estaba exactamente igual, no se duplica (conserva sus birretes).
+      const crudo = JSON.parse(await a.text());
+      const dist = limpiarDistribucion(crudo);
+      // Birretes del archivo (si trae): solo los que existen en esta distribución.
+      const existen = calcular(dist).puestos;
+      const trae = (Array.isArray(crudo.ocupados) ? crudo.ocupados : []).slice(0, MAX_PUESTOS)
+        .filter(n => esEtiqueta(n) && existen.has(n));
+      // Si ya estaba exactamente igual, no se duplica: se le SUMAN los birretes del archivo (no se quita ninguno).
       const igual = lista.find(x => JSON.stringify(x.dist) === JSON.stringify(dist));
       ultimo = igual || {id: nuevoId(), dist, ocupados: []};
+      ultimo.ocupados = [...new Set([...ultimo.ocupados, ...trae])];
       if(!igual) lista.unshift(ultimo);
       bien++;
     }catch(e){ mal++; }
