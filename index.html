@@ -180,7 +180,7 @@
    Los ubicados se guardan POR NÚMERO, por eso el birrete sigue al graduando.
    ===================================================================== */
 
-const VERSION = 'v2.0';     // SUBIR ESTE NÚMERO en cada cambio: así los celulares saben que hay algo nuevo
+const VERSION = 'v2.1';     // SUBIR ESTE NÚMERO en cada cambio: así los celulares saben que hay algo nuevo
 const $ = id => document.getElementById(id);
 const CLAVE = 'pgu-respaldo';          // nombre del respaldo temporal en el celular
 const HORAS_RESPALDO = 12;             // pasado este tiempo, el respaldo se descarta
@@ -218,6 +218,7 @@ function calcular(dist){
   const adicionales = dist.bloques.map(() => []);
   // "Hueco": el puesto sale de su fila y NO se corren los demás números; esa fila solo queda con una silla menos.
   const huecos = dist.bloques.map(() => ({}));       // huecos[bloque][fila] = sillas que se restan
+  const casillasVacias = dist.bloques.map(() => ({}));   // casillasVacias[bloque][fila] = casillas que quedan vacías
   for(const m of dist.movidos){
     const ob = bloqueDe(m.num);
     if(ob < 0 || m.modo === 'fila' || !m.hueco) continue;
@@ -225,6 +226,7 @@ function calcular(dist){
     let ini = 0, fila = 0;                           // fila donde cae el número con el reparto normal
     while(idx >= ini + (bo.ajustes[fila] || bo.porFila)){ ini += bo.ajustes[fila] || bo.porFila; fila++; }
     huecos[ob][fila] = (huecos[ob][fila] || 0) + 1;
+    (casillasVacias[ob][fila] = casillasVacias[ob][fila] || []).push(idx - ini);   // casilla (0 = primera) que queda vacía
   }
   for(const m of dist.movidos){
     const origen = bloqueDe(m.num);
@@ -257,9 +259,15 @@ function calcular(dist){
       const off = alin === 'izq' ? ancho - fila.length
                 : alin === 'der' ? 0
                 : (i === 0 && dist.bloques.length > 1) ? ancho - Math.max(fila.length, b.porFila) : 0;
-      fila.forEach((num, c) =>
-        puestos.set(num, {b: i, f, c, largo: fila.length, ancho: Math.max(b.porFila, fila.length), filas: filas.length,
-                          alin, off, bAncho: ancho}));
+      // Casilla de dibujo de cada silla. Normal: c. Con "hueco" (y sin alineación manual) las sillas conservan
+      // su casilla original y la del puesto que se fue queda vacía. La 1.ª fila no (puede tener sillas adicionales).
+      const vacias = (!alin && !(f === 0 && adicionales[i].length)) ? [...(casillasVacias[i][f] || [])].sort((x, y) => x - y) : [];
+      fila.forEach((num, c) => {
+        let casilla = c;
+        for(const v of vacias) if(casilla >= v) casilla++;
+        puestos.set(num, {b: i, f, c, casilla, largo: fila.length, ancho: Math.max(b.porFila, fila.length), filas: filas.length,
+                          alin, off, bAncho: ancho});
+      });
     });
     return {filas, ancho, porFila: b.porFila};
   });
@@ -275,7 +283,6 @@ function nombreBloque(b, total){
 /* Lado(s) por donde conviene entrar. 'der'/'izq' son del graduando que mira a la tarima.
    Las sillas del medio devuelven los dos lados. La usan el texto y las flechas. */
 function ladosDeEntrada(s){
-  if(s.alin) return [s.alin];                              // fila alineada a mano: se entra por ese lado
   const desdeDer = s.c + 1, desdeIzq = s.largo - s.c;     // largo = sillas con número en la fila
   if(desdeDer === desdeIzq) return ['der', 'izq'];
   return desdeDer < desdeIzq ? ['der'] : ['izq'];
@@ -287,8 +294,6 @@ function indicacionEntrada(s, total){
   const desdeIzq = s.largo - s.c;         // silla contada desde su izquierda
   const lugarDer = s.b === 0 ? 'costado' : 'pasillo central';
   const lugarIzq = s.b === total - 1 ? 'costado' : 'pasillo central';
-  if(s.alin === 'der') return `Entre por la DERECHA (${lugarDer}) · ${desdeDer}.ª silla`;
-  if(s.alin === 'izq') return `Entre por la IZQUIERDA (${lugarIzq}) · ${desdeIzq}.ª silla`;
   if(ladosDeEntrada(s).length === 2)
     return `Entre por cualquier lado · ${desdeDer}.ª silla`;
   return desdeDer < desdeIzq
@@ -846,7 +851,7 @@ function dibujar(){
       // La posición de la fila dentro del bloque (pasillo, alineación manual) ya viene calculada en el plano.
       const v = inicioSillas + f * FH;
       fila.forEach((num, c) => {
-        const u = u0 + (plano.puestos.get(num).off + c) * SW;
+        const u = u0 + (plano.puestos.get(num).off + plano.puestos.get(num).casilla) * SW;
         const g = s('g', {'data-n': num, style: 'cursor:pointer'});
         g.append(silla(u, v));
         const r = rect(u, v, SW, FH), cx = r.x + SW / 2, cy = r.y + (desdeTarima ? FH - 21 : 21);
